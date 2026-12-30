@@ -3,10 +3,22 @@
   "version": "1.0.0",
   "description": "A one-thumb portrait stacking game",
   "scripts": {
-    "test": "sh test.sh"
+    "test": "sh test.sh",
+    "ios": "cap sync ios && cap open ios",
+    "art": "node tools/make-art.js"
   },
   "dependencies": {
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/ios": "^9.2.1",
+    "@capacitor/preferences": "^9.0.3",
     "matter-js": "^0.20.0"
   },
-  "private": true
+  "private": true,
+  "devDependencies": {
+    "@capacitor/cli": "^8.7.2"
+  },
+  "engines": {
+    "node": ">=22"
+  }
 }

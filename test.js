@@ -1,6 +1,6 @@
 const { chromium, devices } = require('playwright'), assert = require('assert'), http = require('http'), fs = require('fs');
 (async () => {
-  const srv = http.createServer((q, r) => { const f = 'site' + (q.url === '/' ? '/index.html' : q.url); if (!fs.existsSync(f)) return r.writeHead(404).end(); r.setHeader('content-type', f.endsWith('js') ? 'text/javascript' : 'text/html'); r.end(fs.readFileSync(f)); }).listen(0);
+  const srv = http.createServer((q, r) => { const f = 'site' + (q.url === '/' ? '/index.html' : q.url); if (!fs.existsSync(f)) return r.writeHead(404).end(); r.setHeader('content-type', { js: 'text/javascript', html: 'text/html', woff2: 'font/woff2' }[f.split('.').pop()]); r.end(fs.readFileSync(f)); }).listen(0);
   const PART = process.argv[2]; const br = await chromium.launch(), ctx = await br.newContext({ ...devices['iPhone 13'] , defaultBrowserType: undefined }), p = await ctx.newPage(), errs = []; p.setDefaultTimeout(5000);
   p.on('pageerror', e => errs.push(e.message)); let bad = 0;
   const ok = (n, v, x = '') => { console.log(v ? 'ok  ' : 'FAIL', n, x); if (!v) bad++; };
@@ -10,13 +10,14 @@ const { chromium, devices } = require('playwright'), assert = require('assert'),
   const scene = (list, n) => run(([list, n]) => { game.start(); game.pause(true); for (const [t, x, y, r, w] of list) { game.spawn(t, x, y, r); game.step(w || 60); } game.step(n); return { seen: Object.keys(game.S.seen), strikes: game.S.strikes, h: game.S.height, types: game.S.items.map(b => b.kind), xs: game.S.items.map(b => [b.kind, +b.angle.toFixed(2), b.position.x | 0, b.position.y | 0]) }; }, [list, n]);
   if (PART === 'rules') {
   for (const t of ['toaster', 'cat', 'fan', 'mail', 'oranges', 'bottle', 'board', 'laptop', 'takeaway', 'sponge', 'cactus', 'clock', 'bowl', 'vacuum']) { const r = await scene([[t, 200, -70]], 960); ok(t + ' rests on table alone', r.strikes === 0 && r.types.length === 1, JSON.stringify(r.xs)); }
-  r = await scene([['toaster', 200, -30], ['cat', 200, -90]], 1200); ok('toaster launches cat, no strike', r.seen.includes('cat') && !r.strikes, JSON.stringify(r));
+  
   r = await scene([['toaster', 200, -45, 1], ['cat', 200, -110]], 600); ok('sideways toaster is safe', !r.seen.length && r.types.length === 2, JSON.stringify(r));
   r = await scene([['mail', 200, -15], ['fan', 200, -75]], 600); ok('fan strips mail', r.seen.includes('mail') && !r.types.includes('mail'), JSON.stringify(r));
   r = await scene([['board', 200, -10], ['oranges', 200, -45]], 200); ok('oranges bowl', r.seen.includes('bowl'), JSON.stringify(r.types));
   r = await scene([['laptop', 200, -30], ['bottle', 180, -50]], 400); ok('bottle kills laptop', r.seen.includes('leak') && r.types.includes('slab'), JSON.stringify(r));
   r = await scene([['board', 200, -12], ['cat', 200, -50], ['laptop', 200, -100]], 700); ok('three item tower stands', !r.strikes && r.h > .2, JSON.stringify(r));
-  const R = async (n, key, list, steps, more = () => true) => { r = await scene(list, steps); ok(n, r.seen.includes(key) && !r.strikes && more(r), JSON.stringify(r)); };
+  const R = async (n, key, list, steps, more = () => true) => { let good = 0; for (let i = 0; i < 12; i++) { const q = await scene(list, steps); if (q.seen.includes(key) && !q.strikes && more(q)) good++; else r = q; } ok(n + ' ' + good + '/12', good === 12, good < 12 ? JSON.stringify(r) : ''); };
+  await R('toaster launches cat', 'cat', [['toaster', 200, -30], ['cat', 200, -90]], 1200);
   await R('sponge drips on laptop', 'drip', [['laptop', 200, -30], ['sponge', 185, -30]], 300, r => r.types.includes('slab'));
   await R('greasy bottle slides', 'puck', [['takeaway', 200, -25], ['bottle', 200, -95]], 900);
   await R('cactus bursts ball', 'bang', [['cactus', 200, -40], ['ball', 200, -110]], 500, r => !r.types.includes('ball'));
@@ -39,6 +40,36 @@ const { chromium, devices } = require('playwright'), assert = require('assert'),
   await scene([['toaster', 200, -30], ['cat', 200, -90]], 600); await p.reload(); await p.click('#intro .album');
   ok('album remembers after reload', await p.evaluate(() => document.querySelectorAll('#cards .on').length === 1));
   await p.evaluate(() => localStorage.setItem('tidy-album', '{broken')); await p.reload(); ok('damaged save still loads', await p.isVisible('#play') && !errs.length);
+  }
+  if (PART === 'app') {   // stand-in for the iPhone: same bridge calls, fake phone behind them
+    const phone = await br.newContext({ viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }), a = await phone.newPage(), out = [];
+    a.on('pageerror', e => errs.push(e.message)); a.on('request', q => { if (!/^(http:.*localhost|data:|blob:)/.test(q.url())) out.push(q.url()); });
+    await a.addInitScript(() => {
+      window.calls = []; const db = { 'tidy-best': '1.25', 'tidy-album': '{"cat":2}' }, m = n => ({ name: n, rtype: 'promise' });
+      window.webkit = { messageHandlers: { bridge: {} } };
+      window.Capacitor = { PluginHeaders: [{ name: 'Preferences', methods: ['get', 'set'].map(m) }, { name: 'Haptics', methods: ['impact', 'notification'].map(m) }],
+        nativePromise: async (p, f, o) => { calls.push([p, f, o]); if (window.dead) return new Promise(() => {}); if (f === 'get') return { value: db[o.key] ?? null }; } };
+    });
+    const cdp = await phone.newCDPSession(a); await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, bottom: 34 } });
+    await a.goto('http://localhost:' + srv.address().port + '/'); await a.waitForFunction(() => game.S); await a.waitForTimeout(300);
+    ok('notch and home bar measured', await a.evaluate(() => game.pads[0] > 55 && game.pads[1] > 30), JSON.stringify(await a.evaluate(() => game.pads)));
+    await a.screenshot({ path: 'test-output/9-app-intro.png' });
+    ok('album restored from phone', (await a.textContent('#intro .count')) === '1/12');
+    await a.click('#play'); ok('best restored from phone', (await a.textContent('#best')) === 'Best 1.25 m');
+    ok('score clears the notch', (await a.locator('#height').boundingBox()).y >= 59);
+    await a.evaluate(() => { game.pause(true); game.spawn('toaster', 200, -230); game.step(160); game.spawn('cat', 200, -90); game.step(700); game.spawn('mail', 600, 0); game.step(200); game.pause(false); });
+    const calls = await a.evaluate(() => calls.filter(c => c[1] !== 'get').map(c => c[1] + ':' + (c[2].style || c[2].type || c[2].key)));
+    ok('phone vibrates for thud, reaction and strike', ['impact:LIGHT', 'impact:HEAVY', 'notification:ERROR'].every(k => calls.includes(k)), JSON.stringify(calls)); ok('album saved to phone', calls.includes('set:tidy-album'));
+    await a.waitForTimeout(100); await a.screenshot({ path: 'test-output/9-app-play.png' });
+    ok('sound running', await a.evaluate(() => game.sound === 'running'));
+    const hide = v => a.evaluate(v => { Object.defineProperty(document, 'hidden', { value: v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, v);
+    await a.mouse.move(100, 400); await a.mouse.down(); await hide(true); await a.waitForTimeout(150); ok('leaving the app silences it and lets go', await a.evaluate(() => game.sound === 'suspended' && !game.ptr));
+    await hide(false); await a.waitForTimeout(150); ok('coming back resumes sound', await a.evaluate(() => game.sound === 'running'));
+    ok('nothing loaded from the internet', !out.length, out.join());
+    await a.addInitScript(() => { window.dead = true; }); await a.reload(); await a.waitForFunction(() => game.S, null, { timeout: 4000 }); ok('starts even if phone storage never answers', true);
+    await a.setViewportSize({ width: 375, height: 667 }); await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: 0 } }); await a.click('#play');
+    await a.evaluate(() => { game.pause(true); for (const k of ['cat','mail','bowl','leak','drip','puck','bang','juice']) game.S.seen[k] = 1; for (const x of [600, 700, 800]) { game.spawn('mail', x, 0); game.step(80); } game.step(400); });
+    await a.locator('#again').scrollIntoViewIfNeeded(); await a.waitForTimeout(200); await a.screenshot({ path: 'test-output/9-app-small.png' }); await a.click('#again'); ok('retry reachable on a small phone after eight disasters', await a.isHidden('#end'));
   }
   if (PART === 'bot') {
   // crude player: drops at table centre, avoiding upright toasters

@@ -1,0 +1,7 @@
+{
+  "appId": "com.ashaun39.tidyingup",
+  "appName": "Tidying Up",
+  "webDir": "site",
+  "backgroundColor": "#1d4f4c",
+  "ios": { "contentInset": "never", "scrollEnabled": false }
+}

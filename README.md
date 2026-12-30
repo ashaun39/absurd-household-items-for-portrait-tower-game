@@ -9,5 +9,10 @@
 ## Files
 - `site/`: the whole game. No build step; serve the folder, for example `python3 -m http.server -d site`.
 - `site/matter.min.js`: a copy of the [Matter.js](https://brm.io/matter-js/) 0.20 physics library (MIT licence).
-- `docs/`: the design and plan.
+- `site/native.js`: saving and vibration in the iPhone app; does nothing in a browser.
+- `site/capacitor.js`: a copy of the [Capacitor](https://capacitorjs.com/) 9 bridge (MIT licence).
+- `site/fonts/`: Lilita One and Nunito (Open Font License).
+- `ios/`: the Xcode project. See [docs/iphone.md](docs/iphone.md) to run it on a phone.
+- `tools/make-art.js`: redraws the app icon and launch screen; run `npm run art`.
+- `docs/`: the design, plan and guides.
 - `test.sh`: browser tests. Needs Node and Playwright with Chromium; run `npm test`.

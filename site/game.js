@@ -6,7 +6,7 @@ let c = cv.getContext('2d');                               // current drawing ta
 const INK = '#12302e', HZ = 120, CM = .4, FLOOR = 92;
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.random() * a.length | 0];
-const store = { get(k) { try { return localStorage[k]; } catch { return; } }, set(k, v) { try { localStorage[k] = v; } catch {} } };
+const store = { get(k) { try { return localStorage[k]; } catch { return; } }, set(k, v) { try { localStorage[k] = v; } catch {} native.save(k, v); } };
 
 // ---------- items: shape (parts in local units), weight, grip ----------
 const poly = pts => ({ pts }), box = (x, y, w, h) => poly([[x-w/2,y-h/2],[x+w/2,y-h/2],[x+w/2,y+h/2],[x-w/2,y+h/2]]);
@@ -47,10 +47,15 @@ const REACT = {
   swell: ['Big sponge', ['It was thirsty.', 'The fish has moved house.'], ['bowl', 'sponge']]
 };
 const PARTNERS = Object.values(REACT).map(r => r[2]);
-const album = (() => { try { const a = JSON.parse(store.get('tidy-album') || '{}'); return a && typeof a === 'object' && !Array.isArray(a) ? a : {}; } catch { return {}; } })();
+const album = {};
 
 let engine, S, held, bits = [], cam = 0, slow = 0, shake = 0, sayT = 0, sx = 200, dpr = 1, H = 700, mode = 'demo';
-let best = +store.get('tidy-best') || 0, muted = store.get('tidy-mute') === '1';
+let best = 0, muted = false, padT = 0, padB = 0;           // pads: notch and home bar, in world units
+function restore(saved) {                                  // the iPhone app's own storage wins over the browser's
+  const get = k => saved[k] ?? store.get(k);
+  best = +get('tidy-best') || 0; muted = get('tidy-mute') === '1';
+  try { const a = JSON.parse(get('tidy-album') || '{}'); for (const k in REACT) if (+a?.[k] > 0) album[k] = +a[k]; } catch {}
+}
 
 function make(type, x, y, turns = 0, flip = false) {
   const d = ITEMS[type], parts = d.parts.map(p => {
@@ -79,7 +84,7 @@ function reset(m) {
   const table = Bodies.rectangle(200, 9, 196, 18, st), floor = Bodies.rectangle(200, FLOOR + 40, 9000, 80, st);
   floor.isFloor = true; Composite.add(engine.world, [table, floor]);
   S = { t: 0, items: [], strikes: 0, height: 0, seen: {}, fresh: [], dark: 0, deck: [], jobs: [], hold: 0, over: false, n: 0 };
-  bits = []; cam = 132 - H; slow = shake = 0; held = null; sx = 200;
+  bits = []; cam = 132 + padB - H; slow = shake = 0; held = null; sx = 200;
   Events.on(engine, 'collisionStart', e => { for (const p of e.pairs) contact(p, true); });
   Events.on(engine, 'collisionActive', e => { for (const p of e.pairs) contact(p, false); });
 }
@@ -90,7 +95,7 @@ function contact(p, first) {
   const a = p.bodyA.parent, b = p.bodyB.parent;
   if (first) {
     const v = Math.hypot(a.velocity.x - b.velocity.x, a.velocity.y - b.velocity.y);
-    if (v > 2.5) { snd.thud(v, a.kind || b.kind); shake = Math.max(shake, Math.min(v * .5, 6)); buzz(12); }
+    if (v > 2.5) { snd.thud(v, a.kind || b.kind); shake = Math.max(shake, Math.min(v * .5, 6)); buzz('hit'); }
   }
   for (const [x, y] of [[a, b], [b, a]]) {
     if (!x.kind) continue;
@@ -124,7 +129,7 @@ function pair(x, y) {
   if (x.kind === 'bottle' && y.kind === 'takeaway' && !x.slick) { x.slick = 1; after(.5, () => puck(x)); }
   if (x.kind === 'cactus' && y.kind === 'ball' && !y.hit) { y.hit = 1; after(.25, () => bang(y)); }
   if (x.kind === 'cactus' && y.kind === 'oranges' && !y.burst) { y.burst = 1; after(.5, () => juice(y)); }
-  if (x.kind === 'clock' && y.kind === 'cat' && !x.rung && !y.awake) { x.rung = 1; x.ring = S.t + 1.6; snd.ring(); after(.9, () => bolt(y)); }
+  if (x.kind === 'clock' && y.kind === 'cat' && !x.rung && !y.awake) { x.rung = 1; x.ring = S.t + 1.6; snd.ring(); after(.9, () => bolt(y, x)); }
   if (x.kind === 'vacuum' && y.kind === 'cat' && !x.go && !y.awake && y.position.y < x.position.y - 14) { x.go = pick([-1, 1]); after(.5, () => ride(x, y)); }
   if (x.kind === 'bowl' && y.kind === 'toaster' && !x.empty && !y.zapped) { y.zapped = 1; after(.4, () => lightsOut(x, y)); }
   if (x.kind === 'bowl' && y.kind === 'sponge' && !x.empty && !y.fed) { y.fed = 1; after(.4, () => swell(x, y)); }
@@ -148,10 +153,10 @@ function juice(b) {
   for (let i = 0; i < 34; i++) bit('juice', x + rnd(-18, 18), y + rnd(-10, 10), rnd(-4, 4), rnd(-7, 0));
   react('juice');
 }
-function bolt(b) {
+function bolt(b, from) {
   if (b.gone || b.awake) return;
-  b.awake = b.free = 1; snd.meow(); react('alarm');
-  Body.setVelocity(b, { x: pick([-4.5, 4.5]), y: -9.5 }); Body.setAngularVelocity(b, rnd(-.05, .05));
+  b.awake = b.free = from.excused = 1; snd.meow(); react('alarm');
+  Body.setVelocity(b, { x: (Math.sign(b.position.x - from.position.x) || 1) * 4.5, y: -9.5 }); Body.setAngularVelocity(b, rnd(-.05, .05));
 }
 function ride(v, b) {
   if (v.gone || b.gone || b.awake) { v.go = 0; return; }
@@ -221,14 +226,14 @@ function fry(l, key) {
 }
 function react(k) {
   if (mode === 'play') { if (!album[k]) S.fresh.push(k); album[k] = (+album[k] || 0) + 1; store.set('tidy-album', JSON.stringify(album)); }
-  S.seen[k] = 1; say(pick(REACT[k][1])); slow = 1.1; buzz([30, 40, 60]); }
+  S.seen[k] = 1; say(pick(REACT[k][1])); slow = 1.1; buzz('react'); }
 function remove(b) { if (!b.gone) { b.gone = 1; drop(b); } }
 function hitFloor(b) {
   if (b.floor) return; b.floor = 1;
   if (b.kind === 'cat' && (b.awake || b.cool)) after(.5, () => { bit('walk', b.position.x, FLOOR, b.position.x < 200 ? -1.4 : 1.4, 0); remove(b); });
   else after(b.free ? .8 : 1.3, () => { for (let i = 0; i < 6; i++) bit('puff', b.position.x + rnd(-20, 20), b.position.y, rnd(-1, 1), rnd(-1, 0)); remove(b); });
   if (b.free || b.excused || mode !== 'play' || S.over) return;
-  S.strikes++; snd.bad(); buzz(80); hud();
+  S.strikes++; snd.bad(); buzz('bad'); hud();
   if (S.strikes >= 3) finish();
   else if (!sayT) say(pick([`${ITEMS[b.kind].name}: on the floor.`, 'That lives there now.', `The ${ITEMS[b.kind].name.toLowerCase()} has left the pile.`]));
 }
@@ -253,7 +258,7 @@ function release() {
   make(held.kind, held.x, spawnY(), held.turns, held.flip); held = null;
   after(1.1, () => { if (!S.over && mode === 'play') deal(); });
 }
-const spawnY = () => cam + 178;
+const spawnY = () => cam + 178 + padT;
 function start() { reset('play'); $('say').className = ''; sayT = 0; $('intro').hidden = $('end').hidden = true; $('hud').hidden = false; hud(); deal(); cv.focus({ preventScroll: true }); }
 function finish() {
   S.over = true; held = null; snd.sad();
@@ -467,11 +472,11 @@ const BIT = {
   wind(b) { curve(`M0 0L${-b.vx * 5} ${-b.vy * 5}`, '#ffffffb0', 2.5); }, puff(b) { c.globalAlpha = b.life * 1.6; circ(0, 0, 9, '#fff4dc', 0); },
   walk(b) { const s = Math.sin(b.life * 14) * 5; c.translate(0, -30); if (b.vx > 0) c.scale(-1, 1); for (const [x, d] of [[-24, s], [-12, -s], [16, s], [28, -s]]) { curve(`M${x} 14L${x + d} 28`, INK, 10); curve(`M${x} 14L${x + d} 28`, '#8d8794', 5); } c.scale(1, .9); ART.cat({ awake: 0 }); }
 };
-const MARKS = [[.5, 'Knee-high mess'], [1, 'Toddler'], [1.5, 'Fridge'], [2, 'Basketball player'], [2.5, 'The ceiling, formerly'], [3.5, 'Upstairs neighbour'], [5, 'Giraffe'], [8, 'Two giraffes']];
+const MARKS = [[.5, 'Knee-high mess'], [1, 'Toddler'], [1.5, 'Fridge'], [2, 'Basketball player'], [3, 'The ceiling, formerly'], [3.5, 'Upstairs neighbour'], [5, 'Giraffe'], [8, 'Two giraffes']];
 
 function render() {
   const k = cv.width / 400; c.setTransform(k, 0, 0, k, 0, 0);
-  const roof = -250 / CM;
+  const roof = -300 / CM;
   c.fillStyle = '#2b7a73'; c.fillRect(0, 0, 400, H);
   c.save(); if (shake > .3 && !calm) c.translate(rnd(-shake, shake), rnd(-shake, shake)); c.translate(0, -cam);
   // wallpaper, then sky above the ceiling
@@ -479,7 +484,7 @@ function render() {
   if (cam < roof) { const g = c.createLinearGradient(0, roof - 900, 0, roof); g.addColorStop(0, '#2d6fb7'); g.addColorStop(1, '#ffc9a3'); c.fillStyle = g; c.fillRect(-10, cam - 10, 420, roof - cam + 10); c.fillStyle = '#c98a52'; for (let x = -20; x < 420; x += 40) shape([[x, roof], [x + 40, roof], [x + 34, roof - 16], [x + 20, roof - 5], [x + 8, roof - 20]], '#e9dcbf'); }
   room();
   c.textAlign = 'left'; c.font = '13px "Lilita One",Impact,sans-serif';
-  for (const [m, t] of MARKS) { const y = -m * 100 / CM; if (mode === 'demo' || y < cam + 105 || y > cam + H) continue; c.fillStyle = '#fff4dccc'; c.fillRect(0, y, 26, 3); c.fillText(`${m} m  ${t}`, 8, y - 6); }
+  for (const [m, t] of MARKS) { const y = -m * 100 / CM; if (mode === 'demo' || y < cam + 105 + padT || y > cam + H) continue; c.fillStyle = '#fff4dccc'; c.fillRect(0, y, 26, 3); c.fillText(`${m} m  ${t}`, 8, y - 6); }
   if (best && mode === 'play') { const y = -best * 100 / CM; c.setLineDash([8, 8]); curve(`M0 ${y}L400 ${y}`, '#ffd23f', 2); c.setLineDash([]); }
   // floor and table
   c.fillStyle = '#c98a52'; c.fillRect(-10, FLOOR, 420, 200); c.fillStyle = '#8f5a30'; c.fillRect(-10, FLOOR, 420, 5);
@@ -515,6 +520,7 @@ function icon(g, kind, x, y, k = 1) {
   const f = (FIT[kind] || 1.4) * k; g.setTransform(f, 0, 0, f, x, y); if (kind === 'laptop') g.translate(-6, 4);
   drawOn(g, () => ART[kind]({}));
 }
+function sprite(g, kind, x, y, k, state) { g.setTransform(k, 0, 0, k, x, y); drawOn(g, () => ART[kind](state)); }
 function drawNext() {
   const g = $('next').getContext('2d'); if (!S.deck[0]) return;
   g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 152, 152); icon(g, S.deck[0], 76, 76);
@@ -547,7 +553,8 @@ const snd = {
   paper() { hiss(.16, 3200, .4); }, fizz() { hiss(1.1, 5200, .3); }, bad() { tone(160, 60, .35, 'sawtooth', .16); },
   sad() { [392, 370, 349, 262].forEach((f, i) => tone(f, f * (i === 3 ? .8 : .99), i === 3 ? .7 : .22, 'triangle', .22, i * .24)); }
 };
-const buzz = p => { if (mode === 'play') try { navigator.vibrate?.(p); } catch {} };
+const WEB_BUZZ = { hit: 12, react: [30, 40, 60], bad: 80 };
+const buzz = k => { if (mode !== 'play') return; if (native.on) return native.buzz(k); try { navigator.vibrate?.(WEB_BUZZ[k]); } catch {} };
 
 // ---------- input ----------
 let ptr = null;
@@ -581,21 +588,28 @@ $('close').onclick = shut; addEventListener('keydown', e => { if (e.key === 'Esc
 const mute = () => $('mute').textContent = muted ? 'Sound off' : 'Sound on';
 $('mute').onclick = () => { muted = !muted; store.set('tidy-mute', muted ? '1' : '0'); wake(); mute(); };
 
+// Leaving the app: let go of whatever is being aimed and silence the sound. Drawing stops by itself.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { ptr = null; ac?.suspend().catch(() => {}); } else { wakeUp = true; if (ac) wake(); }
+});
+let wakeUp = false;
+
 // ---------- loop ----------
-function size() { dpr = Math.min(devicePixelRatio || 1, 2.5); cv.width = cv.clientWidth * dpr; cv.height = cv.clientHeight * dpr; H = 400 * cv.clientHeight / Math.max(cv.clientWidth, 1); if (S && !S.n) cam = 132 - H; }
+function size() { dpr = Math.min(devicePixelRatio || 1, 2.5); cv.width = cv.clientWidth * dpr; cv.height = cv.clientHeight * dpr; H = 400 * cv.clientHeight / Math.max(cv.clientWidth, 1); const p = getComputedStyle($('safe')), u = 400 / Math.max(cv.clientWidth, 1); padT = parseFloat(p.paddingTop) * u || 0; padB = parseFloat(p.paddingBottom) * u || 0; if (S && !S.n) cam = 132 + padB - H; }
 let last = 0, acc = 0, paused = false;
 function frame(now) {
   requestAnimationFrame(frame); if (paused) return;
+  if (wakeUp) { wakeUp = false; last = now; }
   const dt = Math.min((now - last) / 1000, .05); last = now;
   slow = Math.max(0, slow - dt); shake *= Math.exp(-dt * 9);
   if (sayT && (sayT = Math.max(0, sayT - dt)) === 0) $('say').className = '';
   acc += dt * (slow && !calm ? .35 : 1); while (acc > 1 / HZ) { acc -= 1 / HZ; tick(); }
-  const want = Math.min(132 - H, (S.top || 0) - 370); cam += (want - cam) * (1 - Math.exp(-dt * 4));
+  const want = Math.min(132 + padB - H, (S.top || 0) - 370 - padT); cam += (want - cam) * (1 - Math.exp(-dt * 4));
   if (held && !held.aim) held.x = 200 + Math.sin((S.t - held.t0) * 1.7) * 105;
   render();
 }
-function boot() { demo(); size(); cam = 132 - H; mute(); albumCount(); new ResizeObserver(size).observe(cv); requestAnimationFrame(t => { last = t; frame(t); }); }
-return { boot, start, spawn: make, release, turn, step(n) { while (n--) tick(); }, pause(v) { paused = v; }, deal,
+async function boot() { restore(await native.load(['tidy-best', 'tidy-mute', 'tidy-album'])); demo(); size(); mute(); albumCount(); new ResizeObserver(size).observe(cv); requestAnimationFrame(t => { last = t; frame(t); }); }
+return { boot, start, sprite, get pads() { return [padT, padB]; }, get sound() { return ac?.state; }, get ptr() { return ptr; }, spawn: make, release, turn, step(n) { while (n--) tick(); }, pause(v) { paused = v; }, deal,
   get S() { return S; }, get held() { return held; }, get mode() { return mode; } };
 })();
 game.boot();
