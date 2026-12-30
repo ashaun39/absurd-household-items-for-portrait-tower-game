@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Tidying Up</title>
+<meta name="claude:search" content="Tidying Up is a one-thumb physics stacking game for phones. You drag, turn and drop household objects such as a toaster, a sleeping cat and an ironing board onto a small table to build the tallest pile. Certain objects set each other off with slapstick chain reactions. Cartoon art on a teal wallpapered room; similar to a tower stacking or balancing game.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;800&display=swap">
+<style>
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{color-scheme:light;background:#1d4f4c;color:#fff4dc;font:600 16px/1.4 Nunito,system-ui,sans-serif;overflow:hidden;display:grid;place-items:center}
+#stage{position:relative;height:100%;width:min(100vw,62vh);overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#view{display:block;width:100%;height:100%;outline:0}
+#view:focus-visible{box-shadow:inset 0 0 0 3px #ffd23f}
+h1,h2,#height,#say,button{font-family:"Lilita One",Impact,sans-serif;font-weight:400}
+#hud{position:absolute;inset:12px 14px auto;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;text-shadow:0 2px 0 #12302e}
+#height{font-size:44px;line-height:1}
+#best{font-size:15px}
+#drops{display:flex;gap:6px;margin-top:8px}
+#drops i{width:18px;height:18px;border-radius:50%;border:3px solid #fff4dc;background:#12302e80}
+#drops i.on{background:#ff4b33}
+#side{display:grid;justify-items:center;gap:6px;font-size:14px}
+#next{width:76px;height:76px;border-radius:50%;background:#fff4dc;border:4px solid #12302e}
+#mute{position:absolute;right:92px;top:16px;pointer-events:auto;min-width:64px;height:44px;border:0;border-radius:22px;background:#12302e;color:#fff4dc;font-size:14px;cursor:pointer}
+#say{position:absolute;left:16px;right:16px;top:37%;text-align:center;font-size:28px;line-height:1.1;pointer-events:none;opacity:0;transform:rotate(-2deg) scale(.8);transition:.18s;text-shadow:0 3px 0 #12302e,0 0 12px #12302e}
+#say.on{opacity:1;transform:rotate(-2deg)}
+.card{position:absolute;left:16px;right:16px;top:9%;text-align:center}
+[hidden]{display:none!important}
+h1{font-size:clamp(46px,9vh,68px);line-height:.95;margin:0 0 10px;text-shadow:0 5px 0 #12302e}
+.card p{margin:0 auto 16px;max-width:19em;font-size:17px;text-shadow:0 1px 0 #12302e}
+#end{background:#fff4dc;color:#12302e;border-radius:22px;padding:22px 18px;top:16%;box-shadow:0 8px 0 #12302e}
+#end p{text-shadow:none}
+h2{font-size:30px;line-height:1.05;margin:0}
+#final{font:400 64px/1.1 "Lilita One",Impact,sans-serif;color:#d5331d}
+#seen{list-style:none;padding:0;margin:0 auto 18px;max-width:17em;text-align:left}
+#seen li{padding:5px 0 5px 28px;position:relative;color:#5c6b66}
+#seen li::before{content:"";position:absolute;left:2px;top:9px;width:14px;height:14px;border-radius:50%;border:2px solid currentColor}
+#seen li.on{color:#12302e;font-weight:800}#seen li.on::before{background:#ff4b33}
+.go{border:0;border-radius:18px;background:#ffd23f;color:#12302e;font-size:26px;padding:12px 34px;box-shadow:0 5px 0 #a8720c;cursor:pointer}
+.go:active{transform:translateY(4px);box-shadow:0 1px 0 #a8720c}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+@media(prefers-reduced-motion:reduce){#say{transition:none}}
+</style></head><body>
+<main id="stage">
+<canvas id="view" tabindex="0" aria-label="Game. Arrow keys move, up arrow turns, space drops."></canvas>
+<div id="hud" hidden><div><div id="height">0.00 m</div><div id="best"></div><div id="drops" aria-label="Objects dropped on the floor"><i></i><i></i><i></i></div></div>
+<div id="side"><canvas id="next" width="152" height="152" aria-label="Next object"></canvas>Next<button id="mute">Sound on</button></div></div>
+<div id="say" role="status"></div>
+<section class="card" id="intro"><h1>Tidying Up</h1><p>Put everything on the table. Drag to aim, let go to drop, tap to turn. Three on the floor and you're done.</p><button class="go" id="play">Start tidying</button></section>
+<section class="card" id="end" hidden><h2 id="verdict"></h2><div id="final"></div><p id="record"></p><ul id="seen"></ul><button class="go" id="again">Tidy again</button></section>
+</main>
+<script src="matter.min.js"></script><script src="game.js"></script>
+</body></html>

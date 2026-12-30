@@ -1,0 +1,12 @@
+{
+  "name": "tidying-up",
+  "version": "1.0.0",
+  "description": "A one-thumb portrait stacking game",
+  "scripts": {
+    "test": "sh test.sh"
+  },
+  "dependencies": {
+    "matter-js": "^0.20.0"
+  },
+  "private": true
+}
