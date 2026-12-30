@@ -3,6 +3,7 @@
 **Tidying Up** is a one-thumb stacking game for portrait phones. Pile household objects on the table and watch them set each other off.
 
 - Drag to aim, let go to drop, tap to turn. Three objects on the floor ends the run.
+- 15 objects, 12 chain reactions to collect in the Disaster Album.
 - Keyboard: arrow keys move, up turns, space drops.
 
 ## Files

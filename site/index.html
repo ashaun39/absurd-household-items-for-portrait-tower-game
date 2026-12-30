@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Tidying Up</title>
-<meta name="claude:search" content="Tidying Up is a one-thumb physics stacking game for phones. You drag, turn and drop household objects such as a toaster, a sleeping cat and an ironing board onto a small table to build the tallest pile. Certain objects set each other off with slapstick chain reactions. Cartoon art on a teal wallpapered room; similar to a tower stacking or balancing game.">
+<meta name="claude:search" content="Tidying Up is a one-thumb physics stacking game for phones. You drag, turn and drop household objects such as a toaster, a sleeping cat and an ironing board onto a small table to build the tallest pile. Certain objects set each other off with slapstick chain reactions, collected in a Disaster Album. Cartoon art on a teal wallpapered room; similar to a tower stacking or balancing game.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;800&display=swap">
 <style>
@@ -31,10 +31,20 @@ h1{font-size:clamp(46px,9vh,68px);line-height:.95;margin:0 0 10px;text-shadow:0 
 #end p{text-shadow:none}
 h2{font-size:30px;line-height:1.05;margin:0}
 #final{font:400 64px/1.1 "Lilita One",Impact,sans-serif;color:#d5331d}
-#seen{list-style:none;padding:0;margin:0 auto 18px;max-width:17em;text-align:left}
-#seen li{padding:5px 0 5px 28px;position:relative;color:#5c6b66}
-#seen li::before{content:"";position:absolute;left:2px;top:9px;width:14px;height:14px;border-radius:50%;border:2px solid currentColor}
-#seen li.on{color:#12302e;font-weight:800}#seen li.on::before{background:#ff4b33}
+#seen{list-style:none;padding:0;margin:0 auto 18px;max-width:17em;font-size:18px;font-weight:800}
+#seen li{padding:3px 0}
+#seen b{background:#ff4b33;color:#fff;border-radius:9px;padding:1px 8px;margin-left:8px;font-size:14px}
+.album{display:block;margin:16px auto 0;min-height:44px;border:0;background:none;color:inherit;font-size:18px;text-decoration:underline;text-underline-offset:4px;cursor:pointer}
+#intro .album{background:#12302e;border-radius:22px;padding:0 20px;text-decoration:none}
+#album{position:absolute;inset:0;overflow-y:auto;touch-action:pan-y;background:#fff4dc;color:#12302e;padding:20px 16px 28px}
+#album header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}
+#close{border:0;border-radius:22px;background:#12302e;color:#fff4dc;min-width:72px;height:44px;font-size:16px;cursor:pointer}
+#cards{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#cards li{background:#ecdcb6;border-radius:16px;padding:8px 10px 12px;text-align:center}
+#cards li.on{background:#7cc4b8}
+#cards canvas{width:100%;display:block}
+h3{font:400 19px/1.1 "Lilita One",Impact,sans-serif;margin:4px 0}
+#cards p{margin:0;font-size:14px;line-height:1.25}
 .go{border:0;border-radius:18px;background:#ffd23f;color:#12302e;font-size:26px;padding:12px 34px;box-shadow:0 5px 0 #a8720c;cursor:pointer}
 .go:active{transform:translateY(4px);box-shadow:0 1px 0 #a8720c}
 button:focus-visible{outline:3px solid #fff;outline-offset:3px}
@@ -45,8 +55,9 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 <div id="hud" hidden><div><div id="height">0.00 m</div><div id="best"></div><div id="drops" aria-label="Objects dropped on the floor"><i></i><i></i><i></i></div></div>
 <div id="side"><canvas id="next" width="152" height="152" aria-label="Next object"></canvas>Next<button id="mute">Sound on</button></div></div>
 <div id="say" role="status"></div>
-<section class="card" id="intro"><h1>Tidying Up</h1><p>Put everything on the table. Drag to aim, let go to drop, tap to turn. Three on the floor and you're done.</p><button class="go" id="play">Start tidying</button></section>
-<section class="card" id="end" hidden><h2 id="verdict"></h2><div id="final"></div><p id="record"></p><ul id="seen"></ul><button class="go" id="again">Tidy again</button></section>
+<section class="card" id="intro"><h1>Tidying Up</h1><p>Put everything on the table. Drag to aim, let go to drop, tap to turn. Three on the floor and you're done.</p><button class="go" id="play">Start tidying</button><button class="album">Disaster Album <span class="count"></span></button></section>
+<section class="card" id="end" hidden><h2 id="verdict"></h2><div id="final"></div><p id="record"></p><ul id="seen"></ul><button class="go" id="again">Tidy again</button><button class="album">Disaster Album <span class="count"></span></button></section>
+<section id="album" hidden aria-labelledby="albumt"><header><h2 id="albumt">Disaster Album <span class="count"></span></h2><button id="close">Close</button></header><ul id="cards"></ul></section>
 </main>
 <script src="matter.min.js"></script><script src="game.js"></script>
 </body></html>
