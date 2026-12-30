@@ -3,8 +3,8 @@
 **Tidying Up** is a one-thumb stacking game for portrait phones. Pile household objects on the table and watch them set each other off.
 
 - Drag to aim, let go to drop, tap to turn. Three objects on the floor ends the run.
-- Two rooms: the Student Flat, and the Chaotic Office, where the desk lurches up and down by itself. Each keeps its own best.
-- 15 objects, 13 chain reactions to collect in the Disaster Album.
+- Three rooms: the Student Flat; the Chaotic Office, where the desk lurches up and down by itself; and the Haunted Attic, where a ghost floats objects out of the pile. Each keeps its own best.
+- 15 objects, 14 chain reactions to collect in the Disaster Album.
 - Drop dead centre for a Perfect, which locks the two objects together. Three in a row sets the whole pile solid.
 - Daily challenge: the same 15 objects in the same order for everyone, three tries, best height counts.
 - Keyboard: arrow keys move, up turns, space drops.
