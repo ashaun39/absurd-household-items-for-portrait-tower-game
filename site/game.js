@@ -27,6 +27,15 @@ const ITEMS = {
   clock: { name: 'Alarm clock', parts: [oval(0, 0, 25, 25, 16), box(0, 24, 34, 6)], mass: 2, grip: .7 },
   bowl: { name: 'Goldfish bowl', parts: [poly([[-18,23],[-30,8],[-30,-6],[-20,-23],[20,-23],[30,-6],[30,8],[18,23]])], mass: 3, grip: .7 },
   vacuum: { name: 'Robot vacuum', parts: [box(0, 0, 84, 18)], mass: 3.4, grip: .9 },
+  pizza: { name: 'Pizza box', parts: [box(0, 0, 84, 14)], mass: 1.2, grip: .35 },
+  speaker: { name: 'Party speaker', parts: [box(0, 0, 50, 66)], mass: 4.5, grip: .9 },
+  popcorn: { name: 'Microwave popcorn', parts: [poly([[-30,-6],[-22,-11],[22,-11],[30,-6],[30,6],[22,11],[-22,11],[-30,6]])], mass: 1, grip: .6 },
+  printer: { name: 'Office printer', parts: [box(0, 0, 84, 50)], mass: 6.5, grip: .8 },
+  stapler: { name: 'Stapler', parts: [poly([[-34,-1],[-28,-11],[30,-4],[34,2],[34,11],[-34,11]])], mass: 1.2, grip: .8 },
+  coffee: { name: 'Mug of coffee', parts: [box(0, 0, 34, 38)], mass: 1.6, grip: .7 },
+  jack: { name: 'Jack-in-the-box', parts: [box(0, 0, 46, 46)], mass: 2.4, grip: .8 },
+  gramophone: { name: 'Gramophone', parts: [box(0, 22, 64, 24), poly([[-16,-36],[30,-30],[8,10],[-8,10]])], mass: 3.4, grip: .8 },
+  mirror: { name: 'Old mirror', parts: [box(0, 0, 44, 72)], mass: 3, grip: .8 },
   orange: { name: 'Orange', parts: [], mass: .5, grip: .3 },
   slab: { name: 'Dead laptop', parts: [box(0, 0, 88, 13)], mass: 2.6, grip: .5 }
 };
@@ -45,7 +54,9 @@ const TUNE = {
   tilt: .04,      // how far it leans between lurches, because one leg is slower
   lift: 45        // how high the attic ghost carries things
 };
-const DECK = ['toaster', 'cat', 'fan', 'mail', 'oranges', 'bottle', 'board', 'laptop', 'takeaway', 'sponge', 'ball', 'cactus', 'clock', 'bowl', 'vacuum'];
+const DECK = ['toaster', 'cat', 'fan', 'mail', 'oranges', 'bottle', 'board', 'laptop', 'takeaway', 'sponge', 'ball', 'cactus', 'clock', 'bowl', 'vacuum'];   // in every room
+const EXTRA = { flat: ['pizza', 'speaker', 'popcorn'], office: ['printer', 'stapler', 'coffee'], attic: ['jack', 'gramophone', 'mirror'] };
+const EVERY = [...DECK, ...Object.values(EXTRA).flat()];
 // key: [album title, captions, the two items]
 const REACT = {
   cat: ['Cat launch', ['The cat has resigned.', 'The cat would like a word.'], ['toaster', 'cat']],
@@ -60,6 +71,14 @@ const REACT = {
   ride: ['Company car', ['The cat drives now.', 'No licence. No regrets.'], ['vacuum', 'cat']],
   dark: ['Fuse box', ['Who turned off the lights?', 'The fish is fine. The fuse is not.'], ['bowl', 'toaster']],
   swell: ['Big sponge', ['It was thirsty.', 'The fish has moved house.'], ['bowl', 'sponge']],
+  fits: ['If it fits', ['It sits.', 'The pizza was collateral.'], ['pizza', 'cat']],
+  bass: ['Bass drop', ['The cactus is feeling it.', 'The neighbours have questions.'], ['speaker', 'cactus']],
+  pop: ['Movie night', ['Popcorn, everywhere.', 'Best served on the floor.'], ['popcorn', 'toaster']],
+  jam: ['Paper jam', ['Tray 2 is on fire. Emotionally.', 'It printed all of it. Twice.'], ['printer', 'mail']],
+  staple: ['Filed', ['Stapled. All of it.', 'Permanently on record.'], ['stapler', 'mail']],
+  zoom: ['Zoomies', ['The cat has had an espresso.', 'The cat can see sounds.'], ['coffee', 'cat']],
+  weasel: ['Pop goes the pile', ['You knew it was coming.', 'And still.'], ['gramophone', 'jack']],
+  mirror: ['Seven years', ['Seven years, starting now.', 'The ball feels fine.'], ['ball', 'mirror']],
   desk: ['Standing meeting', ['The cat found the button.', 'Standing desk. Suddenly.'], ['cat', 'desk']],
   ghost: ['Bag full', ['The bag is full of ghost.', 'It is still complaining in there.'], ['vacuum', 'ghost']]
 };
@@ -85,7 +104,7 @@ const built = d => {
   const parts = d.parts.map(p => { const v = p.pts.map(([x, y]) => ({ x, y })); return Body.create({ position: Vertices.centre(v), vertices: v }); });
   return parts.length > 1 ? Body.create({ parts }) : parts[0];
 };
-const BALANCE = Object.fromEntries(DECK.map(k => { const { x, y } = built(ITEMS[k]).position; return [k, { x, y }]; }));   // centre of weight, in drawing units
+const BALANCE = Object.fromEntries(EVERY.map(k => { const { x, y } = built(ITEMS[k]).position; return [k, { x, y }]; }));   // centre of weight, in drawing units
 function make(type, x, y, turns = 0, flip = false) {
   const d = ITEMS[type], b = type === 'orange' ? Bodies.circle(0, 0, 9) : built(d);
   b.off = { x: -b.position.x, y: -b.position.y };          // body centre -> drawing origin
@@ -194,6 +213,13 @@ function unlock(b) {
 function strained(l) {
   return l.cs.some(k => { const p = Constraint.pointAWorld(k), q = Constraint.pointBWorld(k); return Math.hypot(p.x - q.x, p.y - q.y) > 7; });
 }
+function setSolid() {                                      // join everything that is touching
+  for (const p of engine.pairs.list) if (p.isActive) {
+    const m = p.bodyA.parent, n = p.bodyB.parent;
+    if ([m, n].some(o => o.isFloor || o.free || o.excused || o.floor || o.kind === 'orange') || S.locks.some(l => l.a === m && l.b === n || l.a === n && l.b === m)) continue;
+    lock(m, n, (Math.max(m.bounds.min.x, n.bounds.min.x) + Math.min(m.bounds.max.x, n.bounds.max.x)) / 2, (Math.max(m.bounds.min.y, n.bounds.min.y) + Math.min(m.bounds.max.y, n.bounds.max.y)) / 2);
+  }
+}
 function judge(b) {                                        // called while the latest drop settles
   if (b.gone || b.floor || S.t - b.born > 3) { S.latest = null; S.combo = 0; return; }
   if (b.landed == null || S.t - b.landed < .4 || speed(b) > .4 || Math.abs(b.angularVelocity) > .01) return;
@@ -208,11 +234,7 @@ function judge(b) {                                        // called while the l
   if (!under || off >= TUNE.near) { S.combo = 0; return; }
   S.combo++; S.perfects++; lock(b, under, b.position.x, at);
   const solid = S.combo % 3 === 0;                          // three in a row sets the whole pile
-  if (solid) for (const p of engine.pairs.list) if (p.isActive) {
-    const m = p.bodyA.parent, n = p.bodyB.parent;
-    if ([m, n].some(o => o.isFloor || o.free || o.excused || o.floor || o.kind === 'orange') || S.locks.some(l => l.a === m && l.b === n || l.a === n && l.b === m)) continue;
-    lock(m, n, (Math.max(m.bounds.min.x, n.bounds.min.x) + Math.min(m.bounds.max.x, n.bounds.max.x)) / 2, (Math.max(m.bounds.min.y, n.bounds.min.y) + Math.min(m.bounds.max.y, n.bounds.max.y)) / 2);
-  }
+  if (solid) setSolid();
   floatText(solid ? 'Rock solid!' : S.combo > 1 ? `Perfect x${S.combo}` : 'Perfect', b); snd.perfect(S.combo); buzz('good');
   for (let i = 0; i < 10; i++) bit('star', b.position.x + rnd(-34, 34), at, rnd(-2.5, 2.5), rnd(-3.5, -1));
 }
@@ -250,7 +272,7 @@ function wary(b) {
 }
 const SOFT = { sponge: 2, ball: 2.2, cat: 1.6, oranges: 1.8, orange: 2, mail: 1.3, takeaway: 1.3, toaster: .7, vacuum: .7, bowl: .8 };
 function squash(b, v) { if (b.kind && !calm) b.sv += Math.min(v, 5) * 1.3 * (SOFT[b.kind] || 1); }
-const KEEP = ['kind', 'flip', 'angle', 'off', 'sheets', 'size', 'fuse', 'spent', 'awake', 'cool', 'fish', 'on', 'wet', 'ring', 'go', 'empty', 'sq'];
+const KEEP = ['song', 'open', 'bass', 'popped', 'jam', 'cracked', 'kind', 'flip', 'angle', 'off', 'sheets', 'size', 'fuse', 'spent', 'awake', 'cool', 'fish', 'on', 'wet', 'ring', 'go', 'empty', 'sq'];
 function live() {
   for (const b of S.items) {
     b.sv += (-1400 * b.sq - 15 * b.sv) / HZ; b.sq = Math.max(-.3, Math.min(.3, b.sq + b.sv / HZ));
@@ -313,9 +335,56 @@ function pair(x, y) {
   if (x.kind === 'clock' && y.kind === 'cat' && !x.rung && !y.awake) { x.rung = 1; x.ring = S.t + 1.6; snd.ring(); after(.9, () => bolt(y, x)); }
   if (x.kind === 'vacuum' && y.kind === 'cat' && !x.go && !y.awake && y.position.y < x.position.y - 14) { x.go = pick([-1, 1]); after(.5, () => ride(x, y)); }
   if (x.kind === 'bowl' && y.kind === 'toaster' && !x.empty && !y.zapped) { y.zapped = 1; after(.4, () => lightsOut(x, y)); }
+  const above = y.position.y < x.position.y - 8;
+  if (x.kind === 'pizza' && y.kind === 'cat' && above && !x.sat && !y.awake) { x.sat = 1; after(.6, () => settle(y, x)); }
+  if (x.kind === 'speaker' && y.kind === 'cactus' && !x.bass) { x.bass = S.t + 3; after(.4, () => party(x, y)); }
+  if (x.kind === 'popcorn' && y.kind === 'toaster' && !x.popped) { x.popped = 1; after(.6, () => popcorn(x)); }
+  if (x.kind === 'printer' && y.kind === 'mail' && !x.jam) { x.jam = S.t + 3; after(.6, () => jam(x)); }
+  if (x.kind === 'stapler' && y.kind === 'mail' && !x.used) { x.used = 1; after(.5, () => staple(x)); }
+  if (x.kind === 'coffee' && y.kind === 'cat' && !x.empty && !y.awake) { x.empty = 1; snd.fizz(); after(.8, () => bolt(y, x, 'zoom')); }
+  if (x.kind === 'gramophone' && y.kind === 'jack' && !x.song && !y.open) { x.song = S.t + 2.6; snd.weasel(); after(2.6, () => boing(y)); }
+  if (x.kind === 'ball' && y.kind === 'mirror' && !y.cracked) { y.cracked = 1; after(.3, () => shatter(y)); }
   if (x.kind === 'bowl' && y.kind === 'sponge' && !x.empty && !y.fed) { y.fed = 1; after(.4, () => swell(x, y)); }
 }
 // Anything a reaction throws off the table is excused from the three-on-the-floor count.
+function settle(cat, box) {                                // a cat in a box is a very stable thing
+  if (cat.gone || box.gone || cat.awake || cat.floor || box.floor) return;
+  if (!S.locks.some(l => l.a === cat && l.b === box || l.a === box && l.b === cat)) lock(cat, box, cat.position.x, cat.bounds.max.y - 3);
+  cat.purr = box.open = 1; snd.purr(); react('fits');
+}
+const resting = b => !b.floor && !b.free && b.landed != null && S.t - b.touch < .15;
+function party(s, cactus) {
+  if (s.gone || cactus.gone || s.floor) return;
+  cactus.excused = 1; s.bass = S.t + 2; cactus.dance = S.t + 2.4; react('bass');
+  for (let i = 0; i < 4; i++) after(i * .5, () => {
+    if (s.gone || s.floor) return; snd.bass(); shake = Math.max(shake, 3); s.sv += 2; S.reactAt = S.t;
+    for (const b of S.items) if (b !== s && resting(b) && b.position.y < s.position.y + 60) Body.setVelocity(b, { x: Body.getVelocity(b).x + rnd(-.25, .25), y: -2.4 });
+  });
+}
+function popcorn(b) {
+  if (b.gone) return; react('pop');
+  for (let i = 0; i < 26; i++) after(i * .07, () => { if (b.gone) return; snd.corn(); bit('corn', b.position.x + rnd(-20, 20), b.position.y - 8, rnd(-5, 5), rnd(-8, -3)); });
+  for (let i = 0; i < 18; i++) after(i * .09, () => { if (b.gone) return; Body.scale(b, 1.02, 1.02); Body.setMass(b, 1); b.size *= 1.02; });
+}
+function jam(p) {
+  if (p.gone) return; p.jam = S.t + 2.2; react('jam');
+  for (let i = 0; i < 22; i++) after(i * .1, () => { if (p.gone) return; if (i % 3 === 0) snd.tick(1); bit('letter', p.position.x + rnd(-30, 30), p.bounds.min.y + 6, rnd(-5, 5), rnd(-7, -3)); });
+}
+function staple(s) {
+  if (s.gone || s.floor) return; setSolid(); react('staple');
+  for (let i = 0; i < 4; i++) after(i * .14, () => { snd.clunk(); bit('spark', s.position.x + rnd(-30, 30), s.position.y, rnd(-2, 2), -3); });
+}
+function boing(j) {
+  if (j.gone || j.floor) return; j.open = S.t; snd.boing(); react('weasel');
+  for (const b of S.items) if (b !== j && !b.floor && Math.abs(b.position.x - j.position.x) < 55 && b.position.y < j.position.y - 12) {
+    unlock(b); b.excused = 1; Body.setVelocity(b, { x: rnd(-2.5, 2.5), y: -11 / Math.sqrt(ITEMS[b.kind].mass / 2) }); Body.setAngularVelocity(b, rnd(-.06, .06));
+  }
+}
+function shatter(m) {
+  if (m.gone) return; const { x, y } = m.position; remove(m); snd.smash(); shake = 6;
+  for (let i = 0; i < 26; i++) bit('shard', x + rnd(-20, 20), y + rnd(-34, 34), rnd(-4, 4), rnd(-5, 0));
+  react('mirror');
+}
 function puck(b) {
   if (b.gone) return;
   for (const p of b.parts) { p.friction = .005; p.frictionStatic = 0; }
@@ -334,9 +403,9 @@ function juice(b) {
   for (let i = 0; i < 34; i++) bit('juice', x + rnd(-18, 18), y + rnd(-10, 10), rnd(-4, 4), rnd(-7, 0));
   react('juice');
 }
-function bolt(b, from) {
+function bolt(b, from, key = 'alarm') {
   if (b.gone || b.awake) return;
-  unlock(b);  b.awake = b.free = from.excused = 1; snd.meow(); react('alarm');
+  unlock(b);  b.awake = b.free = from.excused = 1; snd.meow(); react(key);
   Body.setVelocity(b, { x: (Math.sign(b.position.x - from.position.x) || 1) * 4.5, y: -9.5 }); Body.setAngularVelocity(b, rnd(-.05, .05));
 }
 function ride(v, b) {
@@ -422,8 +491,8 @@ function hitFloor(b) {
 }
 
 // ---------- turns ----------
-function shuffled(rand, first) {
-  const d = DECK.map(k => [rand(), k]).sort((a, b) => a[0] - b[0]).map(e => e[1]);
+function shuffled(rand, first, pool) {
+  const d = pool.map(k => [rand(), k]).sort((a, b) => a[0] - b[0]).map(e => e[1]);
   if (first) { const f = d.findIndex(t => t === 'board' || t === 'laptop'); d.unshift(d.splice(f, 1)[0]); }
   for (let i = 0; i < d.length - 1; i++) {                 // often deal something that will react next
     const j = d.findIndex((k, n) => n > i + 1 && PARTNERS.some(p => p.includes(k) && p.includes(d[i])));
@@ -432,14 +501,14 @@ function shuffled(rand, first) {
   return d;
 }
 function deal() {
-  if (!S.daily) while (S.deck.length < 2) S.deck.push(...shuffled(Math.random, !S.n && !S.deck.length));
+  if (!S.daily) while (S.deck.length < 2) S.deck.push(...shuffled(Math.random, !S.n && !S.deck.length, [...DECK, ...EXTRA[S.room]]));
   if (!S.deck.length) { S.done = true; return after(2.5, () => { if (!S.over) finish(); }); }   // daily: let the last one settle
   held = { kind: S.deck.shift(), turns: 0, flip: false, x: 200, t0: S.t }; S.n++;
   drawNext();
 }
 
 // ---------- daily challenge: the date decides the order, so everyone gets the same one ----------
-const DAILY_SEED = 'v1', TRIES = 3;
+const DAILY_SEED = 'v2', TRIES = 3;
 const daily = { day: '', tries: 0, best: 0, seen: [], streak: 0 };
 const dayKey = (d = new Date()) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-');
 const dayBefore = k => { const [y, m, d] = k.split('-').map(Number); return dayKey(new Date(y, m - 1, d - 1)); };
@@ -448,7 +517,7 @@ function seeded(text) {
   let h = 2166136261; for (const ch of text) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
   return () => { h = h + 0x6D2B79F5 | 0; let t = Math.imul(h ^ h >>> 15, 1 | h); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 }
-const dailyOrder = day => shuffled(seeded(DAILY_SEED + day), true);
+const dailyOrder = day => shuffled(seeded(DAILY_SEED + day), true, EVERY).slice(0, 15);   // 15 of everything, from all rooms
 const triesLeft = (day = dayKey()) => daily.day === day ? Math.max(0, TRIES - daily.tries) : TRIES;
 const saveDaily = () => store.set('tidy-daily', JSON.stringify(daily));
 const count = (n, word) => `${n} ${n === 1 ? word : word === 'try' ? 'tries' : word + 's'}`;
@@ -555,6 +624,8 @@ function tick() {
       if (!b.rung && S.t - b.landed > 4) { b.rung = 1; b.ring = S.t + .8; snd.ring(); }
       if (S.t < b.ring) b.torque += b.mass * .012 * Math.sin(S.t * 70);
     }
+    if (S.t < b.dance) b.torque += b.mass * .02 * Math.sin(S.t * 12);
+    if (b.kind === 'printer' && S.t < b.jam && resting(b)) b.torque += b.mass * .03 * Math.sin(S.t * 50);
     if (b.kind === 'vacuum' && S.t < b.until && !b.floor && S.t - b.touch < .1) {
       Body.setVelocity(b, { x: b.go * 1.15, y: Body.getVelocity(b).y });
       const w = b.rider; if (!w.gone && !w.floor && Math.abs(w.position.x - b.position.x) < 50 && w.position.y < b.position.y) Body.setVelocity(w, { x: b.go * 1.15, y: Body.getVelocity(w).y });
@@ -586,7 +657,7 @@ function blow(f) {
   }
   if (Math.random() < .12) bit('wind', f.position.x + d.x * 34 + d.y * rnd(-20, 20), f.position.y - 12 + d.y * 34 + d.x * rnd(-20, 20), d.x * 5, d.y * 5);
 }
-const LIFE = { letter: 5, notice: 6, walk: 5, toast: 2.5, wind: .35, puff: .5, spark: .8, drop: .7, water: .8, juice: 1.2, rubber: 2.5, text: 1.1, purr: 1.4, star: .8, plaster: 1.6, sweat: .7 };
+const LIFE = { letter: 5, notice: 6, walk: 5, toast: 2.5, wind: .35, puff: .5, spark: .8, drop: .7, water: .8, juice: 1.2, rubber: 2.5, text: 1.1, purr: 1.4, star: .8, plaster: 1.6, corn: 1.6, shard: 1.2, sweat: .7 };
 function bit(k, x, y, vx, vy) { bits.push({ k, x, y, vx, vy, a: 0, life: LIFE[k] }); }
 
 // ---------- drawing ----------
@@ -598,6 +669,46 @@ function curve(d, col = INK, w = 3) { c.strokeStyle = col; c.lineWidth = w; c.li
 function fillp(d, fill, line = 3) { const p = new Path2D(d); c.fillStyle = fill; c.fill(p); if (line) { c.strokeStyle = INK; c.lineWidth = line; c.lineJoin = 'round'; c.stroke(p); } }
 
 const ART = {
+  pizza(b) {
+    if (b.open) { shape([[-42, -7], [42, -7], [36, -20], [-36, -20]], '#d9b483'); rr(-42, -7, 84, 14, 2, '#e9c99a'); }
+    else rr(-42, -7, 84, 14, 2, '#e9c99a');
+    c.fillStyle = '#d5331d'; c.fillRect(-40, -1, 80, 3); c.font = '9px "Lilita One",Impact,sans-serif'; c.textAlign = 'center'; rr(-20, -5, 40, 10, 2, '#fff4dc', 1.4); c.fillStyle = '#d5331d'; c.fillText('PIZZA', 0, 3.5);
+  },
+  speaker(b) {
+    const k = b.bass > (S?.t || 0) && !calm ? 1 + Math.abs(Math.sin(S.t * 6.28)) * .14 : 1;
+    rr(-25, -33, 50, 66, 6, '#3b4152'); circ(0, 12, 17 * k, '#1c2130', 2.5); circ(0, 12, 9 * k, '#ff7a5c', 2); circ(0, -17, 9 * k, '#1c2130', 2.5); circ(0, -17, 3.5, '#ff7a5c', 1.5); circ(18, -27, 2, '#7dff9b', 0);
+  },
+  popcorn(b) {
+    c.save(); c.scale(b.size || 1, b.size || 1); fillp('M-30 -6L-22 -11L22 -11L30 -6L30 6L22 11L-22 11L-30 6Z', '#fff4dc');
+    c.fillStyle = '#e8523a'; for (const x of [-20, -8, 4, 16]) c.fillRect(x, -9.5, 6, 19); curve('M-24 -10L-24 10M24 -10L24 10', INK, 1.6);
+    if (b.popped) { circ(-6, -12, 5, '#fff4dc', 1.6); circ(4, -14, 6, '#ffe9a8', 1.6); circ(12, -11, 4.5, '#fff4dc', 1.6); } c.restore();
+  },
+  printer(b) {
+    const on = b.jam > (S?.t || 0); if (on && !calm) c.translate(Math.sin(S.t * 60) * 1.2, 0);
+    rr(-42, -25, 84, 50, 6, '#d9dee8'); c.fillStyle = '#b9c1d1'; c.fillRect(-40, 8, 80, 15); rr(-28, 2, 56, 9, 2, INK, 0); rr(-22, 6, 44, 13, 1, '#fff', 1.8); rr(12, -18, 22, 12, 2, on ? '#ff4b33' : '#7cc4b8', 2);
+    circ(-32, -12, 3, on ? '#ff4b33' : '#7dff9b', 1.4); curve(on ? 'M-20 -8Q-12 -15 -4 -8' : 'M-20 -12Q-12 -7 -4 -12', INK, 2.4);
+  },
+  stapler() { rr(-34, 5, 68, 6, 2, '#3b4152', 2.4); fillp('M-34 4L-34 -1Q-33 -11 -26 -11L30 -4Q34 -3 34 2L30 4Z', '#e8523a'); curve('M-22 -6L18 -2', '#ffb0a0', 2.5); },
+  coffee(b) {
+    curve('M16 -8Q31 -9 29 3Q27 12 16 10', INK, 9); curve('M16 -8Q31 -9 29 3Q27 12 16 10', '#7cc4b8', 4); rr(-17, -19, 34, 38, 5, '#7cc4b8'); rr(-13, -17, 26, 6, 3, b.empty ? '#fff4dc' : '#5a2f1c', 1.8);
+    c.fillStyle = INK; c.font = '6.5px "Lilita One",Impact,sans-serif'; c.textAlign = 'center'; c.fillText('WORLD\u2019S', 0, 2); c.fillText('OKEST', 0, 11);
+    if (!b.empty && !calm) { const s = Math.sin((S?.t || 0) * 3) * 3; curve(`M-5 -23Q${-9 + s} -29 -5 -35M5 -23Q${9 + s} -29 5 -35`, '#ffffff90', 2.5); }
+  },
+  jack(b) {
+    const k = b.open ? Math.min(1, ((S?.t || 0) - b.open) * 8) * (1 + (calm ? 0 : .12 * Math.sin((S?.t || 0) * 16) * Math.exp(-((S?.t || 0) - b.open) * 1.5))) : 0;
+    if (k) { const y = -23 - 38 * k; for (let i = 0; i < 5; i++) { const q = -23 + (y + 23) * i / 5; curve(`M-8 ${q}L8 ${q + (y + 23) / 10}L-8 ${q + (y + 23) / 5}`, '#aeb6c6', 3); } fillp(`M-14 ${y - 8}L-20 ${y - 26}L-5 ${y - 16}L0 ${y - 32}L5 ${y - 16}L20 ${y - 26}L14 ${y - 8}Z`, '#8a5cc7'); circ(0, y - 2, 13, '#fff4dc'); circ(-5, y - 5, 2, INK, 0); circ(5, y - 5, 2, INK, 0); circ(0, y, 3, '#ff4b33', 1.4); curve(`M-6 ${y + 4}Q0 ${y + 10} 6 ${y + 4}`, INK, 2); }
+    rr(-23, -23, 46, 46, 4, '#ffb800'); shape([[0, -15], [15, 0], [0, 15], [-15, 0]], '#8a5cc7', 2.4); circ(0, 0, 5, '#ff4b33', 1.8); curve('M23 4L31 4L31 -5', INK, 3.5); circ(31, -7, 3, '#ff4b33', 1.6);
+  },
+  gramophone(b) {
+    const on = b.song > (S?.t || 0), s = on && !calm ? Math.sin(S.t * 14) * 1.5 : 0;
+    fillp(`M-7 11L${-18 - s} -36Q8 -46 ${32 + s} -29L8 11Z`, '#e0a63a'); c.beginPath(); c.ellipse(7, -33, 25 + s, 7, .13, 0, 7); paint('#a86f1c', 2.6); curve('M-3 6L-6 -24M4 6L14 -24', '#a86f1c', 2);
+    rr(-32, 10, 64, 24, 4, '#8c4a2f'); c.fillStyle = '#b8623c'; c.fillRect(-28, 14, 56, 4); rr(-24, 6, 34, 6, 2, INK, 0); circ(20, 25, 3, '#ffd23f', 1.4);
+    if (on) for (const [x, k] of [[-26, 0], [38, 2]]) { const y = -46 - (S.t * 22 + k * 8) % 22; circ(x, y, 4, '#fff4dc', 1.6); curve(`M${x + 4} ${y}L${x + 4} ${y - 13}L${x + 10} ${y - 10}`, '#fff4dc', 2.4); }
+  },
+  mirror(b) {
+    rr(-22, -36, 44, 72, 14, '#c79a4b'); rr(-16, -30, 32, 60, 10, '#bfe3ef', 2.4); curve('M-9 8L6 -16M-2 14L10 -4', '#ffffffb0', 4); circ(0, -36, 5, '#e0b866', 2);
+    if (b.cracked) curve('M0 0L-14 -16M0 0L13 -20M0 0L15 8M0 0L-6 26M0 0L-15 6M-7 -8L6 -10', INK, 1.8);
+  },
   ghost(b) {
     fillp('M-24 26L-24 -4Q-24 -30 0 -30Q24 -30 24 -4L24 26Q18 18 12 25Q6 32 0 25Q-6 18 -12 25Q-18 32 -24 26Z', '#f3eefc');
     if (b.shy) { curve('M-12 -8L-6 -5L-12 -2M12 -8L6 -5L12 -2', INK, 2.5); circ(0, 7, 4, INK, 0); }
@@ -709,6 +820,7 @@ const BIT = {
   text(b) { c.globalAlpha = Math.min(1, b.life * 3); c.font = '24px "Lilita One",Impact,sans-serif'; c.textAlign = 'center'; c.lineJoin = 'round'; c.lineWidth = 6; c.strokeStyle = INK; c.strokeText(b.text, 0, 0); c.fillStyle = '#ffd23f'; c.fillText(b.text, 0, 0); },
   purr(b) { c.globalAlpha = Math.min(1, b.life); curve('M-7 0Q-3.5 -5 0 0Q3.5 5 7 0', '#fff4dc', 2.5); },
   plaster(b) { c.rotate(b.life * 5); shape([[-7, -4], [5, -6], [8, 3], [-3, 6]], '#fff4dc', 1.6); },
+  corn() { circ(-3, 1, 4, '#fff4dc', 1.4); circ(3, 1, 4, '#ffe9a8', 1.4); circ(0, -3, 4, '#fff4dc', 1.4); }, shard() { fillp('M-6 4L0 -8L6 5Z', '#cfeaf5', 1.6); },
   sweat() { fillp('M0 -5Q5 1 0 4Q-5 1 0 -5Z', '#a9e6f5', 1.4); },
   star() { fillp('M0 -5L1.5 -1.5L5 0L1.5 1.5L0 5L-1.5 1.5L-5 0L-1.5 -1.5Z', '#ffd23f', 1); },
   water() { circ(0, 0, 3, '#5cc3e0', 1); }, juice() { circ(0, 0, 3.4, '#ffb03b', 1); },
@@ -832,7 +944,7 @@ function flat() {
   circ(338, -340, 15, '#fff2b8', 0); shape([[281, -299], [281, -330], [298, -330], [298, -346], [318, -346], [318, -322], [342, -322], [342, -336], [367, -336], [367, -299]], '#b9604f', 0); curve('M324 -411L324 -299M281 -355L367 -355', INK, 3); rr(266, -294, 116, 9, 3, '#fff4dc'); c.restore();
   c.save(); c.translate(70, -194); c.rotate(-.09); rr(-34, -42, 68, 84, 4, '#b8623c'); rr(-26, -34, 52, 68, 1, '#f3d9b0', 2); c.scale(.5, .5); c.translate(0, 14); ART.cat({}); c.restore();
 }
-const FIT = { board: .8, laptop: 1.12, bottle: 1.35, cactus: 1.45, vacuum: 1.3 };
+const FIT = { pizza: 1.2, speaker: 1.4, popcorn: 1.5, printer: 1.15, stapler: 1.4, coffee: 1.9, jack: 1.45, gramophone: 1.3, mirror: 1.35, board: .8, laptop: 1.12, bottle: 1.35, cactus: 1.45, vacuum: 1.3 };
 function icon(g, kind, x, y, k = 1) {
   const f = (FIT[kind] || 1.4) * k; g.setTransform(f, 0, 0, f, x, y); if (kind === 'laptop') g.translate(-6, 4);
   drawOn(g, () => ART[kind]({}));
@@ -860,6 +972,9 @@ function hiss(d, f, v) {
 let lastThud = 0;
 // What each object is made of, on top of the common thud.
 const LAND = {
+  pizza(k) { hiss(.1, 900, .35 * k); }, speaker(k) { tone(110, 60, .25, 'sine', .3 * k); }, popcorn(k) { hiss(.14, 3400, .3 * k); },
+  printer(k) { tone(300, 260, .12, 'square', .05 * k); hiss(.1, 1600, .3 * k); }, stapler(k) { tone(1500, 1100, .05, 'square', .06 * k); hiss(.03, 3500, .3 * k); }, coffee(k) { tone(980, 960, .2, 'sine', .11 * k); hiss(.1, 1200, .15 * k); },
+  jack(k) { tone(300, 230, .1, 'triangle', .16 * k); tone(1400, 1380, .2, 'sine', .04 * k, .05); }, gramophone(k) { tone(230, 200, .15, 'triangle', .16 * k); tone(700, 680, .4, 'triangle', .05 * k); }, mirror(k) { tone(2600, 2560, .3, 'sine', .06 * k); tone(400, 340, .08, 'triangle', .12 * k); },
   toaster(k) { tone(1240, 1180, .3, 'square', .035 * k); tone(1870, 1800, .22, 'sine', .07 * k); },
   board(k) { tone(740, 700, .35, 'triangle', .09 * k); hiss(.08, 3000, .15 * k); },
   cat(k) { tone(420, 560, .13, 'sawtooth', .05 * k, .04); }, mail(k) { hiss(.12, 2600, .3 * k); }, takeaway(k) { hiss(.09, 700, .4 * k); },
@@ -896,6 +1011,9 @@ const snd = {
   },
   beep() { tone(1320, 1320, .09, 'square', .05); tone(1320, 1320, .09, 'square', .05, .16); },
   lift(up, d) { tone(up ? 88 : 116, up ? 124 : 84, d + .05, 'sawtooth', .06); }, clunk() { tone(140, 60, .09, 'square', .07); hiss(.04, 700, .2); },
+  bass() { tone(95, 38, .3, 'sine', .4); hiss(.05, 300, .3); }, corn() { tone(rnd(500, 900), 250, .05, 'square', .05); }, smash() { hiss(.4, 5200, .5); for (const f of [2100, 2900, 3700]) tone(f, f * .97, .35, 'sine', .06, rnd(0, .1)); },
+  boing() { for (let i = 0; i < 6; i++) tone(i % 2 ? 420 : 180, i % 2 ? 180 : 420, .1, 'triangle', .2 - i * .025, i * .1); },
+  weasel() { [523, 523, 587, 587, 659, 784, 659, 523].forEach((f, i) => tone(f, f * .99, .22, 'triangle', .11, i * .3)); },
   woo() { tone(420, 640, .45, 'sine', .07); tone(640, 380, .7, 'sine', .07, .42); }, burp() { tone(170, 70, .35, 'sawtooth', .1); },
   rewind() { tone(300, 1300, .35, 'sawtooth', .06); hiss(.35, 2600, .2); },
   tick(i) { tone(700 + i * 120, 600 + i * 120, .05, 'square', .06); },

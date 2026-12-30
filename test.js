@@ -29,7 +29,7 @@ const { chromium, devices } = require('playwright'), assert = require('assert'),
   await R('sponge swells', 'swell', [['sponge', 200, -14], ['bowl', 200, -55]], 500);
   }
   if (PART === 'play') {
-  await p.click('#intro .album'); ok('album opens empty', await p.evaluate(() => document.querySelectorAll('#cards li').length === 14 && !document.querySelector('#cards .on'))); await p.click('#close');
+  await p.click('#intro .album'); ok('album opens empty', await p.evaluate(() => document.querySelectorAll('#cards li').length === 22 && !document.querySelector('#cards .on'))); await p.click('#close');
   ok('score panel hidden on title', !(await p.isVisible('#hud')));
   r = await scene([['cat', 20, 0], ['mail', 380, 0], ['board', 600, 0]], 600); ok('three on floor ends run', r.strikes === 3); ok('end card shown', await p.isVisible('#end'));
   await run(() => game.pause(false)); await p.screenshot({ path: 'test-output/2-end.png' });
@@ -54,7 +54,7 @@ const { chromium, devices } = require('playwright'), assert = require('assert'),
     await a.goto('http://localhost:' + srv.address().port + '/'); await a.waitForFunction(() => game.S); await a.waitForTimeout(300);
     ok('notch and home bar measured', await a.evaluate(() => game.pads[0] > 55 && game.pads[1] > 30), JSON.stringify(await a.evaluate(() => game.pads)));
     await a.screenshot({ path: 'test-output/9-app-intro.png' });
-    ok('album restored from phone', (await a.textContent('#intro .count')) === '1/14');
+    ok('album restored from phone', (await a.textContent('#intro .count')) === '1/22');
     await a.click('#play'); ok('best restored from phone', (await a.textContent('#best')) === 'Best 1.25 m');
     ok('score clears the notch', (await a.locator('#height').boundingBox()).y >= 59);
     await a.evaluate(() => { game.pause(true); game.spawn('toaster', 200, -230); game.step(160); game.spawn('cat', 200, -90); game.step(700); game.spawn('mail', 600, 0); game.step(200); game.pause(false); });
@@ -134,7 +134,7 @@ const { chromium, devices } = require('playwright'), assert = require('assert'),
 r = await run(() => { game.start(); game.pause(true); for (let i = 0; i < 24; i++) game.spawn(['board', 'vacuum'][i % 2], 200, -20 - i * 26); game.step(300); const n0 = game.S.items.length, t = performance.now(); game.step(480); return [(performance.now() - t) / 240, Math.min(n0, game.S.items.length)]; }); ok('a 20-object pile leaves time to spare at 60 frames a second', r[0] < 6 && r[1] >= 20, r[0].toFixed(2) + ' ms a frame with ' + r[1]);
   }
   if (PART === 'office') {
-    ok('daily order has not changed', await run(() => game.dailyOrder('2026-12-30').join() + '|' + game.dailyOrder('2027-01-04').join()) === 'board,toaster,cat,clock,sponge,oranges,cactus,fan,mail,takeaway,ball,vacuum,bowl,bottle,laptop|board,oranges,cat,toaster,sponge,fan,mail,bowl,takeaway,vacuum,clock,bottle,ball,laptop,cactus');
+    const ORDER = 'laptop,oranges,sponge,bowl,clock,pizza,bottle,stapler,mail,popcorn,cat,vacuum,board,fan,ball|laptop,sponge,mirror,pizza,cat,coffee,board,oranges,takeaway,bottle,ball,cactus,speaker,mail,fan'; ok('daily order has not changed', await run(() => game.dailyOrder('2026-12-30').join() + '|' + game.dailyOrder('2027-01-04').join()) === ORDER, await run(() => game.dailyOrder('2026-12-30').join() + '|' + game.dailyOrder('2027-01-04').join()));
     await p.waitForTimeout(1300); await p.click('#room'); ok('room button switches', (await p.textContent('#room')) === 'Room: Office' && await run(() => game.S.room === 'office')); await p.waitForTimeout(1900); await p.screenshot({ path: 'test-output/13-title.png' });
     await p.reload(); ok('room remembered', (await p.textContent('#room')) === 'Room: Office');
     r = await run(() => { game.start(); game.pause(true); game.step(300); game.spawn('board', 200, -12); game.step(120); game.spawn('vacuum', 200, -40); const h = [], lift = [], tilt = []; let warned = 0, early = 0; for (let i = 0; i < 2600; i++) { game.step(1); const d = game.S.desk; if (d.warn && !d.moves.length) warned++; if (d.moves.length && !warned) early = 1; h.push(game.S.height); lift.push(d.lift); tilt.push(Math.abs(d.tilt)); } return { up: Math.min(...lift), end: Math.max(...lift.slice(-1300)), tilt: Math.max(...tilt), warned, early, h: Math.max(...h), strikes: game.S.strikes, n: game.S.items.filter(b => !b.floor).length, danger: game.S.saves }; });
@@ -163,6 +163,23 @@ r = await run(() => { game.start(); game.pause(true); for (let i = 0; i < 24; i+
     await run(() => { game.pause(true); game.start(); for (let i = 0; i < 7; i++) { const t = game.spawn('toaster', 200, -28 - i * 52, 0); t.fuse = 1; } let n = 0; while (!game.S.broke && n++ < 900) game.step(1); game.step(60); for (let i = 0; i < 40; i++) game.follow(.05); game.pause(false); }); await p.waitForTimeout(100); await p.screenshot({ path: 'test-output/14-roof.png' });
     await run(() => { game.pause(true); game.start(); game.spawn('board', 200, -12); game.step(200); for (const x of [600, 700, 800]) game.spawn('mail', x, 60); game.step(500); }); ok('attic keeps its own best', await run(() => +localStorage['tidy-best-attic'] > .03 && !localStorage['tidy-best'])); ok('end card names the attic', /attic best/.test(await p.textContent('#record')));
     ok('no ghosts in the flat or the daily', await run(() => { game.start('2026-12-30'); return game.S.room === 'flat' && game.S.ghost.next === Infinity; }));
+  }
+  if (PART === 'items') {
+    const R = async (n, key, list, more = () => true, steps = 700) => { let good = 0, bad; for (let i = 0; i < 12; i++) { const q = await run(([list, steps]) => { game.start(); game.pause(true); for (const [k, x, y, t] of list) { game.spawn(k, x, y, t || 0); game.step(110); } game.step(steps); const S = game.S; return { seen: Object.keys(S.seen), strikes: S.strikes, kinds: S.items.filter(b => !b.floor).map(b => b.kind), locks: S.locks.length }; }, [list, steps]); if (q.seen.includes(key) && !q.strikes && more(q)) good++; else bad = q; } ok(n + ' ' + good + '/12', good === 12, bad ? JSON.stringify(bad) : ''); };
+    await R('cat settles in the pizza box', 'fits', [['pizza', 200, -10], ['cat', 200, -45]], q => q.locks && q.kinds.includes('cat'));
+    await R('speaker makes the cactus dance', 'bass', [['speaker', 200, -36], ['cactus', 200, -110]]);
+    await R('toaster pops the popcorn', 'pop', [['toaster', 200, -28], ['popcorn', 200, -70]]);
+    await R('printer jams', 'jam', [['printer', 200, -28], ['mail', 200, -70]]);
+    await R('stapler joins the pile', 'staple', [['board', 200, -10], ['mail', 200, -32], ['stapler', 200, -60]], q => q.locks >= 3 && q.kinds.length === 3);
+    await R('coffee launches the cat', 'zoom', [['coffee', 200, -22], ['cat', 200, -70]], q => !q.kinds.includes('cat'));
+    await R('gramophone sets off the jack', 'weasel', [['jack', 200, -26], ['gramophone', 200, -90]], () => true, 900);
+    await R('ball breaks the mirror', 'mirror', [['mirror', 200, -24, 1], ['ball', 200, -85]], q => !q.kinds.includes('mirror'));
+    ok('each room deals its own objects', await run(() => { const seen = {}; for (const r of ['Flat', 'Office', 'Attic']) { while (document.getElementById('room').textContent !== 'Room: ' + r) document.getElementById('room').click(); game.start(); const d = [game.held.kind, ...game.S.deck]; seen[r] = d; } const all = Object.values(seen).flat(); return Object.values(seen).every(d => new Set(d).size === 18 && d.length === 18) && new Set(all).size === 24 && seen.Office.includes('printer') && !seen.Flat.includes('printer') && seen.Attic.includes('jack'); }));
+    ok('the daily draws on everything', await run(() => { const s = new Set(); for (let i = 0; i < 60; i++) { const d = game.dailyOrder('x' + i); if (d.length !== 15 || new Set(d).size !== 15 || !['board', 'laptop'].includes(d[0])) return false; d.forEach(k => s.add(k)); } return s.size === 24; }));
+    await p.setViewportSize({ width: 390, height: 844 });
+    await run(() => { const n = document.createElement('canvas'); n.id = 'sheet'; n.width = 1170; n.height = 1000; n.style.cssText = 'position:fixed;inset:0;width:390px;height:333px;z-index:9;background:#2b7a73'; document.body.append(n); const g = n.getContext('2d'); ['pizza', 'speaker', 'popcorn', 'printer', 'stapler', 'coffee', 'jack', 'gramophone', 'mirror'].forEach((k, i) => game.sprite(g, k, 110 + i % 5 * 235, 170 + (i / 5 | 0) * 260, 2.2, {})); [['pizza', { open: 1 }], ['popcorn', { popped: 1, size: 1.4 }], ['printer', { jam: 1e9 }], ['jack', { open: .001 }], ['mirror', { cracked: 1 }]].forEach(([k, s], i) => game.sprite(g, k, 110 + i * 235, 860, 2.2, s)); }); await p.waitForTimeout(100); await p.locator('#sheet').screenshot({ path: 'test-output/15-items.png' }); await run(() => document.getElementById('sheet').remove());
+    // every object, dropped every way up, must come to rest on the table and not on air
+    r = await run(() => { const out = []; for (const k of ['pizza', 'speaker', 'popcorn', 'printer', 'stapler', 'coffee', 'jack', 'gramophone', 'mirror']) for (let t = 0; t < 4; t++) { game.start(); game.pause(true); const b = game.spawn(k, 200, -90, t); game.step(500); if (b.floor || b.gone || Math.abs(b.bounds.max.y) > 1.5) out.push(k + t); } return out; }); ok('new objects rest on the table whichever way they land', !r.length, r.join());
   }
   if (PART === 'bot') {
   // crude player: drops at table centre, avoiding upright toasters
