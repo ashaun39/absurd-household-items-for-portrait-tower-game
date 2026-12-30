@@ -4,6 +4,7 @@
 
 - Drag to aim, let go to drop, tap to turn. Three objects on the floor ends the run.
 - 15 objects, 12 chain reactions to collect in the Disaster Album.
+- Drop dead centre for a Perfect, which locks the two objects together. Three in a row sets the whole pile solid.
 - Daily challenge: the same 15 objects in the same order for everyone, three tries, best height counts.
 - Keyboard: arrow keys move, up turns, space drops.
 
@@ -15,5 +16,6 @@
 - `site/fonts/`: Lilita One and Nunito (Open Font License).
 - `ios/`: the Xcode project. See [docs/iphone.md](docs/iphone.md) to run it on a phone.
 - `tools/make-art.js`: redraws the app icon and launch screen; run `npm run art`.
+- `tools/players.js`: test players that measure difficulty after changing `TUNE` in `site/game.js`.
 - `docs/`: the design, plan and guides.
 - `test.sh`: browser tests. Needs Node and Playwright with Chromium; run `npm test`.

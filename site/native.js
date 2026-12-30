@@ -15,7 +15,7 @@ const native = (() => {
     save(key, value) { quiet(Prefs.set({ key, value: String(value) })); },
     buzz(kind) {
       const now = performance.now(); if (kind === 'hit' && now - last < 80) return; last = now;
-      quiet(kind === 'hit' ? Haptics.impact({ style: 'LIGHT' }) : kind === 'bad' ? Haptics.notification({ type: 'ERROR' }) : Haptics.impact({ style: 'HEAVY' }));
+      quiet(kind === 'hit' ? Haptics.impact({ style: 'LIGHT' }) : kind === 'good' ? Haptics.impact({ style: 'MEDIUM' }) : kind === 'bad' ? Haptics.notification({ type: 'ERROR' }) : Haptics.impact({ style: 'HEAVY' }));
     }
   };
 })();

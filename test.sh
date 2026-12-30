@@ -1,6 +1,6 @@
 #!/bin/sh
-# Runs the six independent parts at once. Logs and screenshots go to test-output/.
+# Runs the seven independent parts at once. Logs and screenshots go to test-output/.
 cd "$(dirname "$0")" && mkdir -p test-output || exit 1
-for p in rules play app daily bot look; do (timeout 60 node test.js $p >test-output/$p.log 2>&1; echo "== $p exit $?" >>test-output/$p.log) & done; wait
-cd test-output && cat rules.log play.log app.log daily.log bot.log look.log
-! grep -q '^== .* exit [^0]' rules.log play.log app.log daily.log bot.log look.log
+for p in rules play app daily skill bot look; do (timeout 60 node test.js $p >test-output/$p.log 2>&1; echo "== $p exit $?" >>test-output/$p.log) & done; wait
+cd test-output && cat rules.log play.log app.log daily.log skill.log bot.log look.log
+! grep -q '^== .* exit [^0]' rules.log play.log app.log daily.log skill.log bot.log look.log

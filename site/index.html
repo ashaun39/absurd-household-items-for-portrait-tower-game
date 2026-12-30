@@ -31,7 +31,7 @@ h1,h2,#height,#say,button{font-family:"Lilita One",Impact,sans-serif;font-weight
 h1{font-size:clamp(46px,9vh,68px);line-height:.95;margin:0 0 10px;text-shadow:0 5px 0 #12302e}
 .card p{margin:0 auto 16px;max-width:19em;font-size:17px;text-shadow:0 1px 0 #12302e}
 #end{background:#fff4dc;color:#12302e;border-radius:22px;padding:22px 18px;top:calc(12% + var(--st)*.5);max-height:80%;overflow-y:auto;touch-action:pan-y;box-shadow:0 8px 0 #12302e}
-#end p{text-shadow:none}
+#end p{text-shadow:none}#end #careful{margin-top:-10px;font-weight:800}
 h2{font-size:30px;line-height:1.05;margin:0}
 #final{font:400 64px/1.1 "Lilita One",Impact,sans-serif;color:#d5331d}
 #seen{list-style:none;padding:0;margin:0 auto 18px;max-width:17em;font-size:18px;font-weight:800}
@@ -67,7 +67,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 <div id="safe"></div>
 <div id="say" role="status"></div>
 <section class="card" id="intro"><h1>Tidying Up</h1><p>Put everything on the table. Drag to aim, let go to drop, tap to turn. Three on the floor and you're done.</p><button class="go" id="play">Start tidying</button><button class="go" id="daily">Daily challenge<small id="dailynote"></small></button><button class="album">Disaster Album <span class="count"></span></button></section>
-<section class="card" id="end" hidden><h2 id="verdict"></h2><div id="final"></div><p id="record"></p><ul id="seen"></ul><button class="go" id="again">Tidy again</button><button class="link" id="copy" hidden>Copy result</button><div class="row"><button class="link album">Album <span class="count"></span></button><button class="link" id="home">Title screen</button></div></section>
+<section class="card" id="end" hidden><h2 id="verdict"></h2><div id="final"></div><p id="record"></p><p id="careful"></p><ul id="seen"></ul><button class="go" id="again">Tidy again</button><button class="link" id="copy" hidden>Copy result</button><div class="row"><button class="link album">Album <span class="count"></span></button><button class="link" id="home">Title screen</button></div></section>
 <section id="album" hidden aria-labelledby="albumt"><header><h2 id="albumt">Disaster Album <span class="count"></span></h2><button id="close">Close</button></header><ul id="cards"></ul></section>
 </main>
 <script src="matter.min.js"></script><script src="capacitor.js"></script><script src="native.js"></script><script src="game.js"></script>
