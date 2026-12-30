@@ -954,7 +954,7 @@ function night() {
   for (const b of S.items) if (b.kind === 'cat') { const o = origin(b); c.save(); c.translate(o.x, o.y); c.rotate(b.angle); circ(-32, -1, 4, '#ffd23f', 0); circ(-16, -1, 4, '#ffd23f', 0); c.restore(); }
 }
 // ---------- clips: the best moment as a short upright video, played once on screen while it is recorded ----------
-const CLIP = { w: 720, h: 1280, end: 1.5 }, KINDS = ['video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
+const CLIP = { w: 720, h: 1280, end: 1.5, strip: 44 }, KINDS = ['video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
 const canClip = !!(window.MediaRecorder && HTMLCanvasElement.prototype.captureStream && KINDS.some(k => MediaRecorder.isTypeSupported(k)));
 let clip = null, tape = null;
 let hum = null;
@@ -1022,14 +1022,17 @@ function drawClip(dt) {
   const at = again < 0 ? me.first + me.t : end < 0 ? from + again * .5 : me.first + me.long, f = s.film.find(f => f.t >= at) || s.film.at(-1);
   if (tape) {
     while (again < 0 && s.noise[me.heard]?.t <= at) { const n = s.noise[me.heard++]; snd[n.k](...n.a); }
-    if (again >= 0 && !me.again) { me.again = 1; snd.rewind(); } if (end >= 0 && !me.end) { me.end = 1; snd.perfect(3); }
+    if (again >= 0 && !me.again) { me.again = 1; snd.rewind(); me.slow = s.noise.filter(n => n.t > from); }
+    while (again >= 0 && end < -.05 && me.slow[0]?.t <= at) { const n = me.slow.shift(); me.slowed = (me.slowed || 0) + 1; drag = -end; try { snd[n.k](...n.a); } finally { drag = 0; } }
+    if (end >= 0 && !me.end) { me.end = 1; snd.perfect(3); }
   }
-  const h = 400 * CLIP.h / CLIP.w;
+  const h = 400 * CLIP.h / CLIP.w, floor = h - CLIP.strip;   // the name has its own strip under the picture
   drawOn(me.g, () => {
-    zoom = { ...s.zoom, k: again < 0 ? Math.max(1, s.zoom.k * .82) : s.zoom.k }; try { drawFilm(f, h); } finally { zoom = null; } const k = CLIP.w / 400; c.setTransform(k, 0, 0, k, 0, 0); c.textAlign = 'center'; c.lineJoin = 'round'; c.strokeStyle = INK;
+    zoom = { ...s.zoom, k: again < 0 ? Math.max(1, s.zoom.k * .82) : s.zoom.k }; try { drawFilm(f, floor); } finally { zoom = null; } const k = CLIP.w / 400; c.setTransform(k, 0, 0, k, 0, 0); c.textAlign = 'center'; c.lineJoin = 'round'; c.strokeStyle = INK;
     const put = (t, x, y, size, col = '#fff4dc') => { c.font = `${size}px "Lilita One",Impact,sans-serif`; c.lineWidth = size / 4; c.strokeText(t, x, y); c.fillStyle = col; c.fillText(t, x, y); };
+    c.fillStyle = INK; c.fillRect(0, floor, 400, CLIP.strip);
     if (end >= 0) { c.fillStyle = '#12302ed0'; c.fillRect(0, 0, 400, h); put('Tidying Up', 200, h * .4, 64); put(S.height.toFixed(2) + ' m', 200, h * .5, 50, '#ffd23f'); put('Can you stack higher?', 200, h * .58, 26); return; }
-    put('Tidying Up', 200, h - 16, 22);
+    put('Tidying Up', 200, h - 13, 26, '#ffd23f');
     if (again >= 0) put('Again, slowly', 200, 62, 28, '#ffd23f');
     if (at >= s.at) { c.font = '34px "Lilita One",Impact,sans-serif'; lines(s.line, 340).forEach((t, i) => put(t, 200, 116 + i * 38, 34)); }
   });
@@ -1098,12 +1101,15 @@ function drawOn(g, f) { const was = c; c = g; try { f(); } finally { c = was; } 
 // ---------- sound (all synthesised) ----------
 let ac;
 const wake = () => { if (muted) return; try { ac ??= new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') ac.resume().catch(() => {}); } catch {} };
+let drag = 0;                                              // seconds of slow motion left: sounds play at half speed and an octave down
 function tone(f, f2, d, type = 'sine', v = .2, at = 0) {
+  if (drag) { f /= 2; f2 /= 2; at *= 2; if (at >= drag) return; d = Math.min(d * 2, drag - at + .1); }
   if (!ac || muted || mode === 'demo') return; const t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain();
   o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f2, t + d);
   g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(g).connect(ac.destination); if (tape) g.connect(tape); o.start(t); o.stop(t + d);
 }
 function hiss(d, f, v) {
+  if (drag) { f /= 2; d = Math.min(d * 2, drag + .1); }
   if (!ac || muted || mode === 'demo') return; const n = ac.sampleRate * d | 0, b = ac.createBuffer(1, n, ac.sampleRate), a = b.getChannelData(0); for (let i = 0; i < n; i++) a[i] = (Math.random() * 2 - 1) * (1 - i / n);
   const s = ac.createBufferSource(), q = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = b; q.type = 'bandpass'; q.frequency.value = f; g.gain.value = v; s.connect(q).connect(g).connect(ac.destination); if (tape) g.connect(tape); s.start();
 }
