@@ -4,6 +4,7 @@
 
 - Drag to aim, let go to drop, tap to turn. Three objects on the floor ends the run.
 - Three rooms: the Student Flat; the Chaotic Office, where the desk lurches up and down by itself; and the Haunted Attic, where a ghost floats objects out of the pile. Each keeps its own best.
+- New players are shown how to play in their first game. "Show me how" on the title screen repeats it.
 - 24 objects, 22 chain reactions to collect in the Disaster Album.
 - Drop dead centre for a Perfect, which locks the two objects together. Three in a row sets the whole pile solid.
 - Daily challenge: the same 15 objects in the same order for everyone, three tries, best height counts.

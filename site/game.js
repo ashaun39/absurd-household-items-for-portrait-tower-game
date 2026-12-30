@@ -93,10 +93,34 @@ let room = 'flat';                                         // the one chosen on 
 
 let engine, S, held, bits = [], cam = 0, slow = 0, shake = 0, sayT = 0, sx = 200, dpr = 1, H = 700, mode = 'demo';
 let best = { flat: 0, office: 0, attic: 0 }, muted = false, padT = 0, padB = 0;           // pads: notch and home bar, in world units
+// ---------- learning by playing: hints for the first game, and tips the first time something matters ----------
+const learned = {};
+function learn(k) { if (learned[k]) return; learned[k] = 1; store.set('tidy-learned', JSON.stringify(learned)); }
+let tipT = 0;
+function tip(k, text) { if (learned[k] || mode !== 'play' || S.over) return; learn(k); $('tip').textContent = text; $('tip').className = 'on'; tipT = 5; }
+function hint() {                                          // what to show under the object being aimed
+  if (mode !== 'play' || !held) return '';
+  if (!learned.drag) return ptr?.drag ? 'Let go to drop' : 'Drag to aim';
+  return !learned.turn && S.n >= 3 ? 'Tap to turn' : '';
+}
+function drawHint() {
+  const text = hint(); if (!text) return;
+  const tap = text === 'Tap to turn', k = calm ? 0 : S.t * 2.6, y = spawnY() + 88, x = held.x + (tap || ptr?.drag ? 0 : Math.sin(k) * 60);
+  if (!ptr?.drag) {
+    const p = calm ? .5 : (S.t * 1.1) % 1;                  // a fingertip: sliding for a drag, pulsing for a tap
+    c.save(); c.translate(x, y + 12);
+    if (tap) { c.globalAlpha = 1 - p; c.beginPath(); c.arc(0, 0, 13 + p * 18, 0, 7); c.strokeStyle = '#fff4dc'; c.lineWidth = 3.5; c.stroke(); c.globalAlpha = 1; }
+    circ(0, 0, tap ? 13 - p * 2 : 13, '#fff4dc'); circ(0, 0, 6, '#ffd23f', 0); c.restore();
+    if (!tap) for (const s of [-1, 1]) { const ax = held.x + s * 86; curve(`M${ax} ${y + 4}L${ax + s * 9} ${y + 12}L${ax} ${y + 20}`, INK, 9); curve(`M${ax} ${y + 4}L${ax + s * 9} ${y + 12}L${ax} ${y + 20}`, '#fff4dc', 4.5); }
+  }
+  c.save(); c.font = '24px "Lilita One",Impact,sans-serif'; c.textAlign = 'center'; c.lineJoin = 'round'; c.lineWidth = 7; c.strokeStyle = INK; const ty = y + (ptr?.drag ? 0 : 58), tx = Math.max(90, Math.min(310, held.x)); c.strokeText(text, tx, ty); c.fillStyle = '#ffd23f'; c.fillText(text, tx, ty); c.restore();
+}
 function restore(saved) {                                  // the iPhone app's own storage wins over the browser's
   const get = k => saved[k] ?? store.get(k);
   best.flat = +get('tidy-best') || 0; for (const r of ['office', 'attic']) best[r] = +get('tidy-best-' + r) || 0; if (Object.hasOwn(ROOMS, get('tidy-room') ?? '')) room = get('tidy-room'); muted = get('tidy-mute') === '1'; tuneOff = muted || get('tidy-mute') === 'm';
   try { const a = JSON.parse(get('tidy-album') || '{}'); for (const k in REACT) if (+a?.[k] > 0) album[k] = +a[k]; } catch {}
+  try { const l = JSON.parse(get('tidy-learned') || '{}'); for (const k of ['drag', 'turn', 'perfect', 'desk', 'ghost']) if (l?.[k]) learned[k] = 1; } catch {}
+  if (Object.values(best).some(b => b > 0) || Object.keys(album).length) learned.drag = learned.turn = 1;   // has played before
   try { const d = JSON.parse(get('tidy-daily') || '{}'); if (/^\d{4}-\d\d-\d\d$/.test(d?.day)) Object.assign(daily, { day: d.day, tries: +d.tries || 0, best: +d.best || 0, streak: +d.streak || 0, seen: Array.isArray(d.seen) ? d.seen.filter(k => REACT[k]) : [] }); } catch {}
 }
 
@@ -122,6 +146,7 @@ const origin = b => { const o = rot(b.off.x, b.off.y, b.angle); return { x: b.po
 function drop(b) { unlock(b); Composite.remove(engine.world, b); S.items = S.items.filter(i => i !== b); }
 
 function reset(m, where = room) {
+  tipT = 0; $('tip').className = '';
   replay = null;
   mode = m;
   engine = Engine.create({ positionIterations: 12, velocityIterations: 10 });
@@ -140,8 +165,8 @@ const speed = b => Math.hypot(b.velocity.x, b.velocity.y - S.desk.v);    // comp
 function moveDesk() {
   const d = S.desk; if (d.next === Infinity) return;
   if (!d.moves.length && !S.over) {
-    if (S.t > d.next - 1.2 && !d.warn) { d.warn = d.lift < -TUNE.desk / 2 ? 1 : -1; snd.beep(); }
-if (S.t > d.next) {                                      // five lurches, each ending with a jolt that throws a loose pile up a little
+    if (S.t > d.next - 1.2 && !d.warn) { d.warn = d.lift < -TUNE.desk / 2 ? 1 : -1; snd.beep(); tip('desk', 'That beep means the desk is about to move. Wait for it.'); }
+    if (S.t > d.next) {                                      // five lurches, each ending with a jolt that throws a loose pile up a little
       const from = d.lift, to = d.warn < 0 ? -TUNE.desk : 0, side = pick([-1, 1]);
       for (let i = 1; i <= 5; i++) d.moves.push({ to: from + (to - from) * i / 5, time: Math.abs(to - from) / 5 * 2 / TUNE.jolt / HZ, lurch: 1, tilt: i === 5 ? 0 : side * (i % 2 ? 1 : -1) * TUNE.tilt }, { wait: 1, time: .4 });
       if (!d.n++) say('The desk has opinions.');
@@ -177,7 +202,8 @@ function haunt() {
     const bag = S.items.find(i => i.kind === 'vacuum' && i.landed != null && !i.floor && !i.full && !i.go), prey = S.items.filter(loose);
     if (!bag && !prey.length) { g.next = S.t + 2; return; }     // everything is locked together: too heavy
     Object.assign(g, { state: 'come', b: bag || pick(prey), bag: !!bag, t0: S.t, side: pick([-1, 1]), a: 0 }); g.x0 = 200 + g.side * 260; g.y0 = g.b.position.y - 130; snd.woo();
-    if (!g.n++) say('Something wants to help.');
+    g.long = !g.bag && !learned.ghost; if (!g.n++) say('Something wants to help.');
+    if (!g.bag) tip('ghost', 'Drop something on whatever the ghost picks up to scare it off.');
   } else if (g.state === 'come') {
     if (b.gone || b.floor || !g.bag && !loose(b)) return leave();
     const p = Math.min(1, age / 1.9), e = p * p * (3 - 2 * p); g.a = Math.min(1, p * 2);
@@ -189,7 +215,7 @@ function haunt() {
     Body.setVelocity(b, { x: v(g.bx + Math.sin(age * 2.4) * 14 * up, b.position.x), y: v(g.by - TUNE.lift * up * (2 - up), b.position.y) });
     Body.setAngularVelocity(b, (g.ba + Math.sin(age * 3) * .08 - b.angle) * .1);
     g.x = b.position.x; g.y = b.bounds.min.y - 16; S.calmAt = Math.max(S.calmAt, S.t + .1);
-    if (age > 2.6) leave();
+    if (age > (g.long ? 5 : 2.6)) leave();                 // the first one hangs about while the tip is read
   } else if (g.state === 'bag') {
     if (b.gone) return leave();
     const p = Math.min(1, age / .8); g.x = b.position.x; g.y = b.bounds.min.y - 16 + p * 22; g.size = 1 - p * .9;
@@ -232,6 +258,7 @@ function judge(b) {                                        // called while the l
   }
   if (b.kind === 'cat' && under && off < 20 && Math.abs(Math.sin(b.angle)) < .3 && Math.cos(b.angle) > 0 && !b.awake) { b.purr = 1; snd.purr(); if (off >= TUNE.near) floatText('Purrr', b); }
   if (!under || off >= TUNE.near) { S.combo = 0; return; }
+  tip('perfect', 'Perfect drops lock together. Three in a row sets the whole pile.');
   S.combo++; S.perfects++; lock(b, under, b.position.x, at);
   const solid = S.combo % 3 === 0;                          // three in a row sets the whole pile
   if (solid) setSolid();
@@ -502,6 +529,7 @@ function shuffled(rand, first, pool) {
 }
 function deal() {
   if (!S.daily) while (S.deck.length < 2) S.deck.push(...shuffled(Math.random, !S.n && !S.deck.length, [...DECK, ...EXTRA[S.room]]));
+  if (!S.n && !S.daily && !learned.drag) for (const k of ['board', 'cat', 'toaster']) S.deck.unshift(...S.deck.splice(S.deck.indexOf(k), 1));   // first game: an early laugh
   if (!S.deck.length) { S.done = true; return after(2.5, () => { if (!S.over) finish(); }); }   // daily: let the last one settle
   held = { kind: S.deck.shift(), turns: 0, flip: false, x: 200, t0: S.t }; S.n++;
   drawNext();
@@ -541,9 +569,12 @@ async function copyResult() {
   }
   $('copy').textContent = done ? 'Copied' : 'Could not copy';
 }
-function turn() { if (!held) return; ITEMS[held.kind].mirror ? held.flip = !held.flip : held.turns = (held.turns + 1) % 4; snd.tick(1); }
+// First game: no turning until something has been dropped, so the toaster stays the right way up.
+function turn() { if (!held || !learned.drag && !S.daily) return; if (learned.drag) learn('turn'); ITEMS[held.kind].mirror ? held.flip = !held.flip : held.turns = (held.turns + 1) % 4; snd.tick(1); }
 function release() {
   if (!held || S.over) return;
+  if (hint() === 'Tap to turn' && (S.ignored = (S.ignored || 0) + 1) > 1) learn('turn');   // shown twice is enough
+  learn('drag');
   if (S.daily && !S.used) { S.used = true; useTry(S.daily); }
   const o = rot(BALANCE[held.kind].x, BALANCE[held.kind].y, held.turns * Math.PI / 2);
   S.latest = make(held.kind, held.x - o.x, spawnY(), held.turns, held.flip); held = null;
@@ -554,7 +585,7 @@ function start(day) {
   reset('play', day ? 'flat' : room); if (day) { S.daily = day; S.deck = dailyOrder(day); }
   $('say').className = ''; sayT = 0; $('intro').hidden = $('end').hidden = true; $('hud').hidden = false; hud(); deal(); cv.focus({ preventScroll: true }); }
 function finish() {
-  const all = S.done && S.strikes < 3; S.over = true; S.overAt = S.t; held = null; all ? snd.win() : snd.sad();
+  const all = S.done && S.strikes < 3; S.over = true; tipT = 0; $('tip').className = ''; S.overAt = S.t; held = null; all ? snd.win() : snd.sad();
   const rec = S.height > best[S.room]; if (rec) { best[S.room] = S.height; store.set(S.room === 'flat' ? 'tidy-best' : 'tidy-best-' + S.room, S.height); }
   after(all ? .8 : 1.6, () => finale(() => {
     const m = S.height, left = S.daily ? triesLeft(S.daily) : 0;
@@ -888,6 +919,7 @@ function render(shown) {
     const o = rot(BALANCE[held.kind].x, BALANCE[held.kind].y, held.turns * Math.PI / 2);        // the dotted line marks the balance point
     c.save(); c.translate(held.x - o.x, y); c.rotate(held.turns * Math.PI / 2); ART[held.kind](held); c.restore();
   }
+  if (!shown) drawHint();
   c.restore();
 }
 // Power cut: a torch follows the held object, and cats' eyes stay visible.
@@ -1065,6 +1097,7 @@ $('play').onclick = () => { wake(); start(); };
 $('daily').onclick = () => { wake(); const day = dayKey(); triesLeft(day) ? start(day) : dailyLabel(); };
 $('again').onclick = () => { wake(); start(S.daily && triesLeft(S.daily) ? S.daily : undefined); };
 $('room').onclick = () => { const all = Object.keys(ROOMS); room = all[(all.indexOf(room) + 1) % all.length]; store.set('tidy-room', room); wake(); demo(); };
+$('teach').onclick = () => { for (const k in learned) delete learned[k]; store.set('tidy-learned', '{}'); wake(); start(); };
 $('copy').onclick = copyResult; $('home').onclick = title;
 for (const b of document.querySelectorAll('.album')) b.onclick = () => { opener = b; openAlbum(); };
 let opener;
@@ -1091,6 +1124,7 @@ function frame(now) {
   if (wakeUp) { wakeUp = false; last = now; }
   const dt = Math.min((now - last) / 1000, .05); last = now;
   slow = Math.max(0, slow - dt); shake *= Math.exp(-dt * 9);
+  if (tipT && (tipT = Math.max(0, tipT - dt)) === 0) $('tip').className = '';
   if (sayT && (sayT = Math.max(0, sayT - dt)) === 0) $('say').className = '';
   music();
   acc += replay ? 0 : dt * (slow && !calm ? .35 : 1); while (acc > 1 / HZ) { acc -= 1 / HZ; tick(); }
@@ -1100,11 +1134,11 @@ function frame(now) {
     endReplay();
   }
   follow(dt);
-  if (held && !held.aim) held.x = 200 + Math.sin((S.t - held.t0) * 1.7) * 105;
+  if (held && !held.aim) held.x = !learned.drag ? 200 : 200 + Math.sin((S.t - held.t0) * 1.7) * 105;
   render();
 }
-async function boot() { restore(await native.load(['tidy-best', 'tidy-mute', 'tidy-album', 'tidy-daily', 'tidy-room', 'tidy-best-office', 'tidy-best-attic'])); demo(); size(); mute(); albumCount(); new ResizeObserver(size).observe(cv); requestAnimationFrame(t => { last = t; frame(t); }); }
-return { boot, start, sprite, wary, get replay() { return !!replay; }, get played() { return played; }, TUNE, follow, dailyOrder, daily, resultText, get pads() { return [padT, padB]; }, get sound() { return ac?.state; }, get ptr() { return ptr; }, spawn: make, release, turn, step(n) { while (n--) tick(); }, pause(v) { paused = v; }, deal,
+async function boot() { restore(await native.load(['tidy-best', 'tidy-mute', 'tidy-album', 'tidy-daily', 'tidy-room', 'tidy-best-office', 'tidy-best-attic', 'tidy-learned'])); demo(); size(); mute(); albumCount(); new ResizeObserver(size).observe(cv); requestAnimationFrame(t => { last = t; frame(t); }); }
+return { boot, start, sprite, wary, hint, learned, get replay() { return !!replay; }, get played() { return played; }, TUNE, follow, dailyOrder, daily, resultText, get pads() { return [padT, padB]; }, get sound() { return ac?.state; }, get ptr() { return ptr; }, spawn: make, release, turn, step(n) { while (n--) tick(); }, pause(v) { paused = v; }, deal,
   get S() { return S; }, get danger() { return S.danger; }, get held() { return held; }, get mode() { return mode; } };
 })();
 game.boot();
