@@ -29,7 +29,7 @@ const { chromium, devices } = require('playwright'), assert = require('assert'),
   await R('sponge swells', 'swell', [['sponge', 200, -14], ['bowl', 200, -55]], 500);
   }
   if (PART === 'play') {
-  await p.click('#intro .album'); ok('album opens empty', await p.evaluate(() => document.querySelectorAll('#cards li').length === 12 && !document.querySelector('#cards .on'))); await p.click('#close');
+  await p.click('#intro .album'); ok('album opens empty', await p.evaluate(() => document.querySelectorAll('#cards li').length === 13 && !document.querySelector('#cards .on'))); await p.click('#close');
   ok('score panel hidden on title', !(await p.isVisible('#hud')));
   r = await scene([['cat', 20, 0], ['mail', 380, 0], ['board', 600, 0]], 600); ok('three on floor ends run', r.strikes === 3); ok('end card shown', await p.isVisible('#end'));
   await run(() => game.pause(false)); await p.screenshot({ path: 'test-output/2-end.png' });
@@ -54,7 +54,7 @@ const { chromium, devices } = require('playwright'), assert = require('assert'),
     await a.goto('http://localhost:' + srv.address().port + '/'); await a.waitForFunction(() => game.S); await a.waitForTimeout(300);
     ok('notch and home bar measured', await a.evaluate(() => game.pads[0] > 55 && game.pads[1] > 30), JSON.stringify(await a.evaluate(() => game.pads)));
     await a.screenshot({ path: 'test-output/9-app-intro.png' });
-    ok('album restored from phone', (await a.textContent('#intro .count')) === '1/12');
+    ok('album restored from phone', (await a.textContent('#intro .count')) === '1/13');
     await a.click('#play'); ok('best restored from phone', (await a.textContent('#best')) === 'Best 1.25 m');
     ok('score clears the notch', (await a.locator('#height').boundingBox()).y >= 59);
     await a.evaluate(() => { game.pause(true); game.spawn('toaster', 200, -230); game.step(160); game.spawn('cat', 200, -90); game.step(700); game.spawn('mail', 600, 0); game.step(200); game.pause(false); });
@@ -132,6 +132,24 @@ const { chromium, devices } = require('playwright'), assert = require('assert'),
     const quiet = await (await br.newContext({ reducedMotion: 'reduce', viewport: { width: 390, height: 700 } })).newPage(); quiet.on('pageerror', e => errs.push(e.message)); await quiet.goto('http://localhost:' + srv.address().port + '/'); await quiet.waitForFunction(() => game.S);
     ok('reduced motion: no squash', await quiet.evaluate(() => { game.start(); game.pause(true); const b = game.spawn('sponge', 200, -150); let m = 0; for (let i = 0; i < 90; i++) { game.step(1); m = Math.max(m, Math.abs(b.sq)); } return m === 0; }));
 r = await run(() => { game.start(); game.pause(true); for (let i = 0; i < 24; i++) game.spawn(['board', 'vacuum'][i % 2], 200, -20 - i * 26); game.step(300); const n0 = game.S.items.length, t = performance.now(); game.step(480); return [(performance.now() - t) / 240, Math.min(n0, game.S.items.length)]; }); ok('a 20-object pile leaves time to spare at 60 frames a second', r[0] < 6 && r[1] >= 20, r[0].toFixed(2) + ' ms a frame with ' + r[1]);
+  }
+  if (PART === 'office') {
+    ok('daily order has not changed', await run(() => game.dailyOrder('2026-12-30').join() + '|' + game.dailyOrder('2027-01-04').join()) === 'board,toaster,cat,clock,sponge,oranges,cactus,fan,mail,takeaway,ball,vacuum,bowl,bottle,laptop|board,oranges,cat,toaster,sponge,fan,mail,bowl,takeaway,vacuum,clock,bottle,ball,laptop,cactus');
+    await p.waitForTimeout(1300); await p.click('#room'); ok('room button switches', (await p.textContent('#room')) === 'Room: Office' && await run(() => game.S.room === 'office')); await p.waitForTimeout(1900); await p.screenshot({ path: 'test-output/13-title.png' });
+    await p.reload(); ok('room remembered', (await p.textContent('#room')) === 'Room: Office');
+    r = await run(() => { game.start(); game.pause(true); game.step(300); game.spawn('board', 200, -12); game.step(120); game.spawn('vacuum', 200, -40); const h = [], lift = [], tilt = []; let warned = 0, early = 0; for (let i = 0; i < 2600; i++) { game.step(1); const d = game.S.desk; if (d.warn && !d.moves.length) warned++; if (d.moves.length && !warned) early = 1; h.push(game.S.height); lift.push(d.lift); tilt.push(Math.abs(d.tilt)); } return { up: Math.min(...lift), end: Math.max(...lift.slice(-1300)), tilt: Math.max(...tilt), warned, early, h: Math.max(...h), strikes: game.S.strikes, n: game.S.items.filter(b => !b.floor).length, danger: game.S.saves }; });
+    ok('desk rises, leans and comes back, with a warning', r.up === -70 && r.end === 0 && r.tilt > .03 && r.warned > 100 && !r.early, JSON.stringify(r)); ok('a tidy pile rides it, with no free height', r.n === 2 && !r.strikes && r.h > .1 && r.h < .16, r.h);
+    r = await run(() => { game.start(); game.pause(true); for (const k of ['board', 'vacuum']) { if (!game.held) game.deal(); Object.assign(game.held, { kind: k, x: 200, turns: 0 }); game.release(); game.step(180); } const locks = game.S.locks.length; let far = 0; for (let i = 0; i < 1400; i++) { game.step(1); for (const b of game.S.items) far = Math.max(far, Math.abs(b.position.x - 200)); } return { locks, after: game.S.locks.length, far }; }); ok('perfect drops stay locked to a leaning desk', r.locks === 2 && r.after === 2 && r.far < 8, JSON.stringify(r));
+    const jolted = lock => run(lock => { game.TUNE.lock = lock; let slip = 0; for (let g = 0; g < 8; g++) { game.start(); game.pause(true); game.S.desk.next = 1e9; for (const k of ['board', 'vacuum', 'sponge', 'mail', 'vacuum']) { if (!game.held) game.deal(); Object.assign(game.held, { kind: k, x: 200, turns: 0 }); game.release(); game.step(200); } game.S.desk.next = game.S.t + 1.3; game.step(2000); for (const b of game.S.items) slip += b.floor ? 100 : Math.abs(b.position.x - 200); slip += (5 - game.S.items.length) * 100; } game.TUNE.lock = .5; return slip / 40; }, lock);
+    const [tight, loose] = [await jolted(.5), await jolted(0)]; ok('a perfect pile rides the jolts better than a loose one', tight < loose / 2, tight.toFixed(1) + ' vs ' + loose.toFixed(1) + ' units of slip per object');
+    let good = 0; for (let i = 0; i < 12; i++) { r = await run(() => { game.start(); game.pause(true); game.spawn('cat', 200, -30); game.step(100); let y = 0; for (let i = 0; i < 400; i++) { game.step(1); y = Math.min(y, game.S.desk.lift); } return { seen: Object.keys(game.S.seen), y, strikes: game.S.strikes, rest: game.S.desk.lift }; }); if (r.seen.join() === 'desk' && r.y <= -21 && !r.strikes && r.rest === 0) good++; } ok('cat on the desk presses the button ' + good + '/12', good === 12, JSON.stringify(r));
+    r = await scene([['board', 200, -12], ['cat', 200, -45]], 300); ok('cat on something else does not', !r.seen.includes('desk'));
+    await run(() => { game.start(); game.pause(true); for (const [k, y] of [['board', -12], ['vacuum', -34], ['toaster', -80], ['sponge', -130]]) { const b = game.spawn(k, 200, y); b.fuse = 1; game.step(70); } while (!(game.S.desk.moves.length && game.S.desk.tilt && Math.abs(game.S.desk.tilt) > .035)) game.step(1); for (let i = 0; i < 30; i++) game.follow(.1); game.pause(false); }); await p.waitForTimeout(120); await p.screenshot({ path: 'test-output/13-office.png' });
+    r = await run(() => { game.start('2026-12-30'); return game.S.room; }); ok('daily is always in the flat', r === 'flat');
+    r = await run(() => { game.start(); game.pause(true); game.spawn('vacuum', 200, -12); game.step(200); for (const x of [600, 700, 800]) game.spawn('mail', x, 60); game.step(500); return [localStorage['tidy-best'], localStorage['tidy-best-office']]; }); ok('office keeps its own best', !r[0] && +r[1] > .05, r.join()); ok('end card names the room', /office best/.test(await p.textContent('#record')));
+    await run(() => game.pause(false)); await p.click('#home'); await p.click('#room'); ok('and back to the flat', await run(() => game.S.room === 'flat')); await p.evaluate(() => localStorage.setItem('tidy-room', 'toString')); await p.reload(); ok('damaged room save falls back', (await p.textContent('#room')) === 'Room: Flat');
+    await run(() => { game.start(); game.pause(true); game.spawn('cat', 200, -30); game.step(2400); }); ok('flat table never moves', await run(() => game.S.desk.lift === 0 && !game.S.seen.desk));
+   
   }
   if (PART === 'bot') {
   // crude player: drops at table centre, avoiding upright toasters

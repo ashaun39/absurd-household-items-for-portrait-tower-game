@@ -39,7 +39,10 @@ const TUNE = {
   lock: .5,       // stiffness of the joint a perfect drop earns (0 = none)
   grace: 2.5,     // seconds after a disaster when falling objects are forgiven
   calm: .95,      // how much sideways motion and spin survives each step near that cat
-  purr: 95        // reach of a contented cat
+  purr: 95,       // reach of a contented cat
+  desk: 70,       // how far the office desk rises
+  jolt: 1,        // how hard each lurch of the desk ends (speed per step)
+  tilt: .04       // how far it leans between lurches, because one leg is slower
 };
 const DECK = ['toaster', 'cat', 'fan', 'mail', 'oranges', 'bottle', 'board', 'laptop', 'takeaway', 'sponge', 'ball', 'cactus', 'clock', 'bowl', 'vacuum'];
 // key: [album title, captions, the two items]
@@ -55,16 +58,22 @@ const REACT = {
   alarm: ['Morning person', ['Five more minutes denied.', 'The cat is up. So is everything else.'], ['clock', 'cat']],
   ride: ['Company car', ['The cat drives now.', 'No licence. No regrets.'], ['vacuum', 'cat']],
   dark: ['Fuse box', ['Who turned off the lights?', 'The fish is fine. The fuse is not.'], ['bowl', 'toaster']],
-  swell: ['Big sponge', ['It was thirsty.', 'The fish has moved house.'], ['bowl', 'sponge']]
+  swell: ['Big sponge', ['It was thirsty.', 'The fish has moved house.'], ['bowl', 'sponge']],
+  desk: ['Standing meeting', ['The cat found the button.', 'Standing desk. Suddenly.'], ['cat', 'desk']]
 };
-const PARTNERS = Object.values(REACT).map(r => r[2]);
+const PARTNERS = Object.values(REACT).map(r => r[2]).filter(p => !p.includes('desk'));   // object pairs only: this decides the daily order
 const album = {};
+const ROOMS = {
+  flat: { name: 'Student Flat', short: 'Flat', wall: '#2b7a73', stripe: '#2f867e', floor: ['#c98a52', '#8f5a30', '#ad7341'], table: 'table', worried: 'Your landlord is concerned.' },
+  office: { name: 'Chaotic Office', short: 'Office', wall: '#4a628c', stripe: '#526c99', floor: ['#7b7f92', '#555a6e', '#6a6e82'], table: 'desk', worried: 'HR is concerned.' }
+};
+let room = 'flat';                                         // the one chosen on the title screen; the daily is always in the flat
 
 let engine, S, held, bits = [], cam = 0, slow = 0, shake = 0, sayT = 0, sx = 200, dpr = 1, H = 700, mode = 'demo';
-let best = 0, muted = false, padT = 0, padB = 0;           // pads: notch and home bar, in world units
+let best = { flat: 0, office: 0 }, muted = false, padT = 0, padB = 0;           // pads: notch and home bar, in world units
 function restore(saved) {                                  // the iPhone app's own storage wins over the browser's
   const get = k => saved[k] ?? store.get(k);
-  best = +get('tidy-best') || 0; muted = get('tidy-mute') === '1'; tuneOff = muted || get('tidy-mute') === 'm';
+  best.flat = +get('tidy-best') || 0; best.office = +get('tidy-best-office') || 0; if (Object.hasOwn(ROOMS, get('tidy-room') ?? '')) room = get('tidy-room'); muted = get('tidy-mute') === '1'; tuneOff = muted || get('tidy-mute') === 'm';
   try { const a = JSON.parse(get('tidy-album') || '{}'); for (const k in REACT) if (+a?.[k] > 0) album[k] = +a[k]; } catch {}
   try { const d = JSON.parse(get('tidy-daily') || '{}'); if (/^\d{4}-\d\d-\d\d$/.test(d?.day)) Object.assign(daily, { day: d.day, tries: +d.tries || 0, best: +d.best || 0, streak: +d.streak || 0, seen: Array.isArray(d.seen) ? d.seen.filter(k => REACT[k]) : [] }); } catch {}
 }
@@ -90,19 +99,51 @@ const rot = (x, y, a) => ({ x: x * Math.cos(a) - y * Math.sin(a), y: x * Math.si
 const origin = b => { const o = rot(b.off.x, b.off.y, b.angle); return { x: b.position.x + o.x, y: b.position.y + o.y }; };
 function drop(b) { unlock(b); Composite.remove(engine.world, b); S.items = S.items.filter(i => i !== b); }
 
-function reset(m) {
+function reset(m, where = room) {
   replay = null;
   mode = m;
   engine = Engine.create({ positionIterations: 12, velocityIterations: 10 });
   const st = { isStatic: true, friction: 1, frictionStatic: 3 };
   const table = Bodies.rectangle(200, 9, 196, 18, st), floor = Bodies.rectangle(200, FLOOR + 40, 9000, 80, st);
-  floor.isFloor = true; Composite.add(engine.world, [table, floor]);
-  S = { t: 0, items: [], strikes: 0, height: 0, seen: {}, fresh: [], dark: 0, deck: [], jobs: [], film: [], falls: [], locks: [], combo: 0, perfects: 0, saves: 0, wobble: 0, calmAt: 0, hold: 0, over: false, n: 0, hang: -TUNE.hang };
+  floor.isFloor = table.isDesk = true; Composite.add(engine.world, [table, floor]);
+  S = { t: 0, room: where, desk: { body: table, lift: 0, tilt: 0, v: 0, moves: [], next: where === 'office' && m === 'play' ? 6 : Infinity, n: 0 }, items: [], strikes: 0, height: 0, seen: {}, fresh: [], dark: 0, deck: [], jobs: [], film: [], falls: [], locks: [], combo: 0, perfects: 0, saves: 0, wobble: 0, calmAt: 0, hold: 0, over: false, n: 0, hang: -TUNE.hang };
   bits = []; cam = 132 + padB - H; slow = shake = 0; held = null; sx = 200;
   Events.on(engine, 'collisionStart', e => { for (const p of e.pairs) contact(p, true); });
   Events.on(engine, 'collisionActive', e => { for (const p of e.pairs) contact(p, false); });
 }
 const after = (s, f) => S.jobs.push({ at: S.t + s, f });
+
+// ---------- the office desk: rises and sinks by itself, leaning a little because one leg is slower ----------
+const speed = b => Math.hypot(b.velocity.x, b.velocity.y - S.desk.v);    // compared with the desk, so riding it counts as still
+function moveDesk() {
+  const d = S.desk; if (d.next === Infinity) return;
+  if (!d.moves.length && !S.over) {
+    if (S.t > d.next - 1.2 && !d.warn) { d.warn = d.lift < -TUNE.desk / 2 ? 1 : -1; snd.beep(); }
+if (S.t > d.next) {                                      // five lurches, each ending with a jolt that throws a loose pile up a little
+      const from = d.lift, to = d.warn < 0 ? -TUNE.desk : 0, side = pick([-1, 1]);
+      for (let i = 1; i <= 5; i++) d.moves.push({ to: from + (to - from) * i / 5, time: Math.abs(to - from) / 5 * 2 / TUNE.jolt / HZ, lurch: 1, tilt: i === 5 ? 0 : side * (i % 2 ? 1 : -1) * TUNE.tilt }, { wait: 1, time: .4 });
+      if (!d.n++) say('The desk has opinions.');
+    }
+  }
+  const m = d.moves[0]; let lift = d.lift, tilt = d.tilt;
+  if (m) {
+    m.from ??= d.lift; m.t0 ??= S.t; m.was ??= d.tilt;
+    const p = Math.min(1, (S.t - m.t0) / m.time);
+    lift = m.from + ((m.to ?? m.from) - m.from) * (m.kick || m.lurch ? p * p : p * p * (3 - 2 * p)); tilt = m.was + ((m.tilt ?? m.was) - m.was) * p;
+    if (!m.hum) { m.hum = 1; if (m.lurch) snd.lift(m.to < m.from, m.time); }
+    if (p === 1 && m.lurch) { snd.clunk(); shake = Math.max(shake, 2.5); }
+    if (p === 1) { d.moves.shift(); if (!d.moves.length) { d.warn = 0; d.next = S.t + rnd(5, 8); } }
+  }
+  const turn = tilt - d.tilt; d.v = lift - d.lift; d.lift = lift; d.tilt = tilt;
+  Body.setPosition(d.body, { x: 200, y: 9 + lift }, true); Body.setAngle(d.body, tilt, true);
+  // the engine does not turn joints on fixed bodies, so do it here
+  if (turn) for (const l of S.locks) for (const k of l.cs) for (const [b, q] of [[k.bodyA, k.pointA], [k.bodyB, k.pointB]]) if (b === d.body) Object.assign(q, rot(q.x, q.y, turn));
+}
+function press(cat) {                                      // a cat put straight on the desk treads on the button
+  if (cat.gone || cat.floor || cat.awake || S.over) return;
+  const d = S.desk; cat.excused = 1; d.warn = -1; snd.beep(); react('desk');
+  d.moves = [{ to: d.lift - 22, time: .24, kick: 1, tilt: 0 }, { to: Math.max(-TUNE.desk, Math.min(0, d.lift)), time: 1.6 }];
+}
 
 // ---------- careful play: perfect drops, purring, near misses ----------
 function lock(a, b, x, y) {                                // hold two objects together at two points until something pulls hard
@@ -118,7 +159,7 @@ function strained(l) {
 }
 function judge(b) {                                        // called while the latest drop settles
   if (b.gone || b.floor || S.t - b.born > 3) { S.latest = null; S.combo = 0; return; }
-  if (b.landed == null || S.t - b.landed < .4 || Math.hypot(b.velocity.x, b.velocity.y) > .4 || Math.abs(b.angularVelocity) > .01) return;
+  if (b.landed == null || S.t - b.landed < .4 || speed(b) > .4 || Math.abs(b.angularVelocity) > .01) return;
   S.latest = null;
   let under = null, off = 1e9, at = 0;
   for (const p of engine.pairs.list) if (p.isActive) {
@@ -152,7 +193,7 @@ function steady() {
 function suspense() {                                      // slow down when a settled pile starts to go; cheer if it holds
   if (S.over || mode !== 'play') return;
   let move = 0, n = 0;
-  for (const b of S.items) if (!b.free && !b.excused && !b.floor && b.landed != null && S.t - b.landed > .9 && S.t - b.touch < .2) { n++; move = Math.max(move, Math.abs(b.angularVelocity) * 45, Math.hypot(b.velocity.x, b.velocity.y)); }
+  for (const b of S.items) if (!b.free && !b.excused && !b.floor && b.landed != null && S.t - b.landed > .9 && S.t - b.touch < .2) { n++; move = Math.max(move, Math.abs(b.angularVelocity) * 45, speed(b)); }
   if (S.danger) {
     if (S.strikes > S.danger.strikes || n < S.danger.n) { S.danger = null; S.calmAt = S.t + 3; }
     else if (move < .12) { if (S.t - S.danger.t > .7) { S.saves++; S.danger = null; S.calmAt = S.t + 5; say(pick(['Saved it!', 'It held!', 'Nobody breathe.'])); snd.cheer(); buzz('good'); } }
@@ -179,7 +220,7 @@ function live() {
     if (mode === 'play' && Math.random() < .02 && wary(b)) bit('sweat', b.position.x + rnd(-24, 24), b.bounds.min.y + 4, rnd(-1, 1), -1.6);
   }
   if (mode !== 'play' || (S.frame = (S.frame || 0) + 1) % 3) return;
-  S.film.push({ t: S.t, cam, bits: bits.map(b => ({ ...b })), items: S.items.map(b => { const f = { position: { ...b.position }, bottom: b.bounds.max.y, worry: wary(b) }; for (const k of KEEP) f[k] = b[k]; return f; }) });
+  S.film.push({ t: S.t, cam, lift: S.desk.lift, tilt: S.desk.tilt, bits: bits.map(b => ({ ...b })), items: S.items.map(b => { const f = { position: { ...b.position }, bottom: b.bounds.max.y, worry: wary(b) }; for (const k of KEEP) f[k] = b[k]; return f; }) });
   if (S.film.length > 130) S.film.shift();
 }
 // The final collapse again, slowly. Only when a standing pile really came down, never for simple misses.
@@ -203,6 +244,7 @@ function contact(p, first) {
     if (y.isFloor) { hitFloor(x); continue; }
     x.touch = S.t; x.landed ??= S.t;
     if (y.kind) pair(x, y);
+    else if (S.room === 'office' && mode === 'play' && x.kind === 'cat' && !x.pressed) { x.pressed = 1; after(.7, () => press(x)); }
   }
 }
 function pair(x, y) {
@@ -402,17 +444,17 @@ function release() {
 }
 const spawnY = () => Math.max(cam + 178 + padT, S.hang);    // just above the pile, never under the score
 function start(day) {
-  reset('play'); if (day) { S.daily = day; S.deck = dailyOrder(day); }
+  reset('play', day ? 'flat' : room); if (day) { S.daily = day; S.deck = dailyOrder(day); }
   $('say').className = ''; sayT = 0; $('intro').hidden = $('end').hidden = true; $('hud').hidden = false; hud(); deal(); cv.focus({ preventScroll: true }); }
 function finish() {
   const all = S.done && S.strikes < 3; S.over = true; S.overAt = S.t; held = null; all ? snd.win() : snd.sad();
-  const rec = S.height > best; if (rec) { best = S.height; store.set('tidy-best', best); }
+  const rec = S.height > best[S.room]; if (rec) { best[S.room] = S.height; store.set(S.room === 'flat' ? 'tidy-best' : 'tidy-best-' + S.room, S.height); }
   after(all ? .8 : 1.6, () => finale(() => {
     const m = S.height, left = S.daily ? triesLeft(S.daily) : 0;
-    $('verdict').textContent = all ? 'Everything is on the table.' : m < .4 ? 'It looks worse now.' : m < .9 ? 'Tidy-ish.' : m < 1.6 ? 'Your landlord is concerned.' : 'Structurally unforgivable.';
+    $('verdict').textContent = all ? `Everything is on the ${ROOMS[S.room].table}.` : m < .4 ? 'It looks worse now.' : m < .9 ? 'Tidy-ish.' : m < 1.6 ? ROOMS[S.room].worried : 'Structurally unforgivable.';
     $('final').textContent = m.toFixed(2) + ' m';
     $('record').textContent = S.daily ? `Today's best is ${daily.best.toFixed(2)} m. ${left ? count(left, 'try') + ' left.' : 'New challenge tomorrow.'}${daily.streak > 1 ? ` ${daily.streak} days in a row.` : ''}`
-      : rec ? 'A new personal best.' : `Your best is ${best.toFixed(2)} m.`;
+      : rec ? `A new ${ROOMS[S.room].short.toLowerCase()} best.` : `Your ${ROOMS[S.room].short.toLowerCase()} best is ${best[S.room].toFixed(2)} m.`;
     const ks = Object.keys(S.seen);
     $('seen').innerHTML = ks.map(k => `<li>${REACT[k][0]}${S.fresh.includes(k) ? '<b>New</b>' : ''}</li>`).join('') || '<li>No disasters. Suspicious.</li>';
     $('again').textContent = S.daily ? left ? 'Try again' : 'Tidy for fun' : 'Tidy again';
@@ -426,7 +468,7 @@ const found = () => Object.keys(REACT).filter(k => album[k]).length;
 function albumCount() { for (const e of document.querySelectorAll('.count')) e.textContent = `${found()}/${Object.keys(REACT).length}`; }
 function openAlbum() {
   albumCount();
-  $('cards').innerHTML = Object.entries(REACT).map(([k, r]) => `<li class="${album[k] ? 'on' : ''}"><canvas width="260" height="130" aria-hidden="true"></canvas><h3>${album[k] ? r[0] : 'Not yet'}</h3><p>${album[k] ? r[1][0] : ITEMS[r[2][0]].name + ' and something else'}</p></li>`).join('');
+  $('cards').innerHTML = Object.entries(REACT).map(([k, r]) => `<li class="${album[k] ? 'on' : ''}"><canvas width="260" height="130" aria-hidden="true"></canvas><h3>${album[k] ? r[0] : 'Not yet'}</h3><p>${album[k] ? r[1][0] : k === 'desk' ? 'Cat, somewhere in the office' : ITEMS[r[2][0]].name + ' and something else'}</p></li>`).join('');
   [...$('cards').querySelectorAll('canvas')].forEach((n, i) => {
     const g = n.getContext('2d'), [k, r] = Object.entries(REACT)[i];
     icon(g, r[2][0], 68, 65, .92);
@@ -436,7 +478,7 @@ function openAlbum() {
   $('album').hidden = false; $('album').scrollTop = 0; $('close').focus({ preventScroll: true });
 }
 function title() { $('end').hidden = $('hud').hidden = true; $('intro').hidden = false; $('say').className = ''; demo(); }
-const target = () => S.daily ? (daily.day === S.daily ? daily.best : 0) : best;
+const target = () => S.daily ? (daily.day === S.daily ? daily.best : 0) : best[S.room];
 function hud() {
   $('height').textContent = S.height.toFixed(2) + ' m';
   const goal = target(); $('best').textContent = goal ? `${S.daily ? "Today's best" : 'Best'} ${goal.toFixed(2)} m` : '';
@@ -445,7 +487,7 @@ function hud() {
 function say(t) { if (mode !== 'play') return; $('say').textContent = t; $('say').className = 'on'; sayT = 2.2; }
 
 function demo() {
-  reset('demo'); dailyLabel();
+  reset('demo'); dailyLabel(); $('room').textContent = 'Room: ' + ROOMS[room].short;
   make('board', 200, -8); const t = make('toaster', 200, -42);
   if (calm) t.fuse = 1;
   after(.8, () => make('cat', 200, -190));
@@ -459,8 +501,8 @@ function tick() {
   for (const j of due) { j.f(); if (S !== run) return; }
   const f = S.latest;
   if (f) { const v = Body.getVelocity(f); if (f.landed == null && v.y > TUNE.fall) Body.setVelocity(f, { x: v.x, y: TUNE.fall }); judge(f); }
-  steady(); suspense();
-  let top = 0;
+  moveDesk(); steady(); suspense();
+  let top = S.desk.lift;
   for (const b of S.items) {
     if (b.kind === 'fan' && b.landed != null) {
       b.on = (S.t - b.landed) % 5 < 2.4;
@@ -479,12 +521,12 @@ function tick() {
       Body.setVelocity(b, { x: b.go * 1.15, y: Body.getVelocity(b).y });
       const w = b.rider; if (!w.gone && !w.floor && Math.abs(w.position.x - b.position.x) < 50 && w.position.y < b.position.y) Body.setVelocity(w, { x: b.go * 1.15, y: Body.getVelocity(w).y });
     }
-    if (!b.floor && !b.free && S.t - b.touch < .1 && Math.hypot(b.velocity.x, b.velocity.y) < .5) top = Math.min(top, b.bounds.min.y);
+    if (!b.floor && !b.free && S.t - b.touch < .1 && speed(b) < .5) top = Math.min(top, b.bounds.min.y);
     if (b.position.y > 900 || Math.abs(b.position.x) > 3000) remove(b);
   }
   S.top = top; S.hang += (top - TUNE.hang - S.hang) * .02;
   if (!S.broke && !S.over && mode === 'play' && S.hang < CEILING + 45) smash();
-  const h = -top * CM / 100;
+  const h = (S.desk.lift - top) * CM / 100;              // measured from the desk, so a rising one gives nothing away
   if (mode === 'play' && !S.over && h > S.height + .004) { if ((S.hold += 1 / HZ) > .5) { S.height = h; S.hold = 0; if (S.daily && h > daily.best && daily.day === S.daily) { daily.best = h; daily.seen = Object.keys(S.seen); saveDaily(); } hud(); } } else S.hold = 0;
   for (const b of bits) {
     b.life -= 1 / HZ; b.x += b.vx * .5; b.y += b.vy * .5;
@@ -518,6 +560,7 @@ function curve(d, col = INK, w = 3) { c.strokeStyle = col; c.lineWidth = w; c.li
 function fillp(d, fill, line = 3) { const p = new Path2D(d); c.fillStyle = fill; c.fill(p); if (line) { c.strokeStyle = INK; c.lineWidth = line; c.lineJoin = 'round'; c.stroke(p); } }
 
 const ART = {
+  desk() { rr(-34, -20, 68, 40, 8, '#e6c79a'); c.save(); c.scale(1.35, 1.35); panel(-1); c.restore(); },
   takeaway() {
     curve('M-14 -21Q0 -42 14 -21', INK, 2.5);
     shape([[-24,-20],[24,-20],[19,22],[-19,22]], '#fff4dc'); shape([[-20,6],[20,6],[18,20],[-18,20]], '#e9c56a', 0);
@@ -647,11 +690,12 @@ function drawItem(b) {
   c.translate(o.x, o.y); c.rotate(b.angle + (!calm && wary(b) ? Math.sin(S.t * 45) * .018 : 0)); ART[b.kind](b); c.restore();
 }
 function render(shown) {
+  const look = ROOMS[S.room], lift = shown?.lift ?? S.desk.lift, tilt = shown?.tilt ?? S.desk.tilt;
   const k = cv.width / 400; c.setTransform(k, 0, 0, k, 0, 0);
-  c.fillStyle = '#2b7a73'; c.fillRect(0, 0, 400, H);
+  c.fillStyle = look.wall; c.fillRect(0, 0, 400, H);
   c.save(); if (shake > .3 && !calm) c.translate(rnd(-shake, shake), rnd(-shake, shake)); c.translate(0, -cam);
   // wallpaper, then sky above the ceiling
-  c.fillStyle = '#2f867e'; for (let x = 0; x < 420; x += 50) c.fillRect(x - 5, cam - 10, 25, H + 20);
+  c.fillStyle = look.stripe; for (let x = 0; x < 420; x += 50) c.fillRect(x - 5, cam - 10, 25, H + 20);
   if (cam < CEILING) {
     if (S.broke) {                                         // upstairs, then the sky
       c.fillStyle = '#6d4263'; c.fillRect(-10, ROOF, 420, CEILING - ROOF); c.fillStyle = '#764a6c'; for (let x = 0; x < 420; x += 50) c.fillRect(x - 5, ROOF, 25, CEILING - ROOF);
@@ -662,16 +706,19 @@ function render(shown) {
       c.fillStyle = '#fff4dc'; c.fillRect(-10, CEILING - 14, 420, 14); c.fillStyle = '#d8c79f'; c.fillRect(-10, CEILING, 420, 6); c.fillStyle = INK; c.fillRect(-10, CEILING + 6, 420, 3);
     }
   }
-  room();
+  S.room === 'office' ? office() : flat();
   c.textAlign = 'left'; c.font = '13px "Lilita One",Impact,sans-serif';
-  for (const [m, t] of MARKS) { const y = -m * 100 / CM; if (mode === 'demo' || y < cam + 105 + padT || y > cam + H) continue; c.fillStyle = '#fff4dccc'; c.fillRect(0, y, 26, 3); c.fillText(`${m} m  ${t}`, 8, y - 6); }
-  if (target() && mode === 'play') { const y = -target() * 100 / CM; c.setLineDash([8, 8]); curve(`M0 ${y}L400 ${y}`, '#ffd23f', 2); c.setLineDash([]); }
+  for (const [m, t] of MARKS) { const y = lift - m * 100 / CM; if (mode === 'demo' || y < cam + 105 + padT || y > cam + H) continue; c.fillStyle = '#fff4dccc'; c.fillRect(0, y, 26, 3); c.fillText(`${m} m  ${t}`, 8, y - 6); }
+  if (target() && mode === 'play') { const y = lift - target() * 100 / CM; c.setLineDash([8, 8]); curve(`M0 ${y}L400 ${y}`, '#ffd23f', 2); c.setLineDash([]); }
   // floor and table
-  c.fillStyle = '#c98a52'; c.fillRect(-10, FLOOR, 420, 200); c.fillStyle = '#8f5a30'; c.fillRect(-10, FLOOR, 420, 5);
-  for (const [x, y] of [[40, 20], [230, 20], [130, 34], [330, 34]]) { c.fillStyle = '#ad7341'; c.fillRect(x, FLOOR + y, 70, 2.5); }
+  c.fillStyle = look.floor[0]; c.fillRect(-10, FLOOR, 420, 200); c.fillStyle = look.floor[1]; c.fillRect(-10, FLOOR, 420, 5);
+  for (const [x, y] of [[40, 20], [230, 20], [130, 34], [330, 34]]) { c.fillStyle = look.floor[2]; c.fillRect(x, FLOOR + y, 70, 2.5); }
   c.fillStyle = '#00000030'; c.beginPath(); c.ellipse(200, FLOOR + 9, 112, 8, 0, 0, 7); c.fill();
+  if (S.room === 'office') drawDesk(lift, tilt);
+  else {
   for (const s of [-1, 1]) shape([[200 + s * 84, 14], [200 + s * 70, 14], [200 + s * 80, FLOOR + 8], [200 + s * 88, FLOOR + 8]], '#8c4a2f');
   rr(102, 0, 196, 18, 5, '#b8623c'); c.fillStyle = '#d98058'; c.fillRect(108, 3, 184, 4);
+  }
   for (const b of shown ? shown.items : S.items) drawItem(b);
   for (const b of shown ? shown.bits : bits) { c.save(); c.translate(b.x, b.y); c.rotate(b.a); BIT[b.k](b); c.restore(); }
   night();
@@ -693,7 +740,28 @@ function replayBadge() {
   const y = 190 + padT; c.fillStyle = '#12302ecc'; c.beginPath(); c.roundRect(118, y - 27, 164, 54, 16); c.fill();
   c.textAlign = 'center'; c.fillStyle = '#ffd23f'; c.font = '22px "Lilita One",Impact,sans-serif'; c.fillText('Replay', 200, y - 2); c.fillStyle = '#fff4dc'; c.font = '700 13px Nunito,sans-serif'; c.fillText('Tap to skip', 200, y + 16);
 }
-function room() {
+function drawDesk(lift, tilt) {
+  for (const s of [-1, 1]) {                               // telescopic legs
+    const top = 9 + lift + s * 76 * tilt; rr(200 + s * 76 - 6, top, 12, FLOOR + 6 - top, 2, '#aeb6c6'); rr(200 + s * 76 - 10, 48, 20, FLOOR - 42, 3, '#6d7690'); rr(200 + s * 76 - 22, FLOOR, 44, 9, 4, '#6d7690');
+  }
+  c.save(); c.translate(200, 9 + lift); c.rotate(tilt); if (S.desk.warn && !S.desk.moves.length && !calm) c.translate(Math.sin(S.t * 60) * .8, 0);
+  rr(-98, -9, 196, 18, 5, '#e6c79a'); c.fillStyle = '#f4dfbd'; c.fillRect(-92, -6, 184, 4);
+  c.translate(52, 17); panel(S.desk.warn); c.restore();
+}
+function panel(on) {                                       // the button box: the arrow lights up before the desk moves
+  rr(-21, -9, 42, 19, 5, INK, 0);
+  fillp('M-15 5L-9 -5L-3 5Z', on < 0 ? '#ffd23f' : '#5b6b84', 0); fillp('M3 -5L15 -5L9 5Z', on > 0 ? '#ffd23f' : '#5b6b84', 0);
+}
+function office() {
+  // a whiteboard with bad news, a motivational poster, a water cooler
+  rr(258, -322, 126, 92, 4, '#c9d1de'); rr(265, -315, 112, 78, 2, '#fbfaf4', 2);
+  c.textAlign = 'left'; c.fillStyle = '#4a628c'; c.font = '13px "Lilita One",Impact,sans-serif'; c.fillText('Q4: calm', 272, -297);
+  curve('M274 -288L274 -247L368 -247', INK, 2.5); curve('M278 -282L296 -276L312 -280L330 -262L344 -266L364 -251', '#d5331d', 3.5); rr(292, -234, 52, 6, 3, '#8b94a8', 2);
+  c.save(); c.translate(324, -160); c.rotate(.05); rr(-36, -46, 72, 92, 3, INK); rr(-29, -39, 58, 58, 1, '#ffb45c', 2); c.save(); c.scale(.55, .55); c.translate(0, -8); ART.cat({ awake: 1 }); c.restore();
+  c.textAlign = 'center'; c.fillStyle = '#fff4dc'; c.font = '12px "Lilita One",Impact,sans-serif'; c.fillText('HANG ON', 0, 37); c.restore();
+  rr(338, 18, 40, 76, 4, '#e8edf5'); rr(342, -34, 32, 54, 10, '#9fd8ee'); c.fillStyle = '#d3f0fa'; c.fillRect(347, -24, 6, 34); rr(346, 30, 24, 16, 3, '#aeb6c6', 2); circ(353, 28, 2.5, '#d5331d', 0); circ(363, 28, 2.5, '#2f7fd0', 0);
+}
+function flat() {
   // window with evening light, and a crooked picture
   c.save(); c.translate(0, 95);
   rr(272, -420, 104, 130, 6, '#fff4dc'); const g = c.createLinearGradient(0, -412, 0, -298); g.addColorStop(0, '#ffcf8a'); g.addColorStop(1, '#ff9d7a'); rr(281, -411, 86, 112, 2, g, 2);
@@ -762,6 +830,8 @@ const snd = {
     const f = 320 / Math.sqrt(ITEMS[t]?.mass || 3) * rnd(.94, 1.06), k = Math.min(v / 3.5, 1);
     tone(f, f / 3, .16, 'triangle', .28 * k); LAND[t]?.(k);
   },
+  beep() { tone(1320, 1320, .09, 'square', .05); tone(1320, 1320, .09, 'square', .05, .16); },
+  lift(up, d) { tone(up ? 88 : 116, up ? 124 : 84, d + .05, 'sawtooth', .06); }, clunk() { tone(140, 60, .09, 'square', .07); hiss(.04, 700, .2); },
   rewind() { tone(300, 1300, .35, 'sawtooth', .06); hiss(.35, 2600, .2); },
   tick(i) { tone(700 + i * 120, 600 + i * 120, .05, 'square', .06); },
   pop() { tone(180, 900, .13, 'square', .16); tone(1500, 1300, .5, 'sine', .15, .05); },
@@ -811,6 +881,7 @@ cv.addEventListener('keydown', e => {
 $('play').onclick = () => { wake(); start(); };
 $('daily').onclick = () => { wake(); const day = dayKey(); triesLeft(day) ? start(day) : dailyLabel(); };
 $('again').onclick = () => { wake(); start(S.daily && triesLeft(S.daily) ? S.daily : undefined); };
+$('room').onclick = () => { const all = Object.keys(ROOMS); room = all[(all.indexOf(room) + 1) % all.length]; store.set('tidy-room', room); wake(); demo(); };
 $('copy').onclick = copyResult; $('home').onclick = title;
 for (const b of document.querySelectorAll('.album')) b.onclick = () => { opener = b; openAlbum(); };
 let opener;
@@ -849,7 +920,7 @@ function frame(now) {
   if (held && !held.aim) held.x = 200 + Math.sin((S.t - held.t0) * 1.7) * 105;
   render();
 }
-async function boot() { restore(await native.load(['tidy-best', 'tidy-mute', 'tidy-album', 'tidy-daily'])); demo(); size(); mute(); albumCount(); new ResizeObserver(size).observe(cv); requestAnimationFrame(t => { last = t; frame(t); }); }
+async function boot() { restore(await native.load(['tidy-best', 'tidy-mute', 'tidy-album', 'tidy-daily', 'tidy-room', 'tidy-best-office'])); demo(); size(); mute(); albumCount(); new ResizeObserver(size).observe(cv); requestAnimationFrame(t => { last = t; frame(t); }); }
 return { boot, start, sprite, wary, get replay() { return !!replay; }, get played() { return played; }, TUNE, follow, dailyOrder, daily, resultText, get pads() { return [padT, padB]; }, get sound() { return ac?.state; }, get ptr() { return ptr; }, spawn: make, release, turn, step(n) { while (n--) tick(); }, pause(v) { paused = v; }, deal,
   get S() { return S; }, get danger() { return S.danger; }, get held() { return held; }, get mode() { return mode; } };
 })();
