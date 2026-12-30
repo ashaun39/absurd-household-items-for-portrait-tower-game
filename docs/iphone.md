@@ -36,6 +36,7 @@ Then press Run.
 
 ## What to check on the phone
 - The score and buttons clear the notch or Dynamic Island.
+- Make a clip on the end card: it records with sound, plays smoothly, and both Share and Save Video work.
 - It vibrates for thuds, disasters and strikes.
 - Sounds play with the silent switch off, and are a sensible volume.
 - Switch to another app mid-drag and come back: the game carries on.

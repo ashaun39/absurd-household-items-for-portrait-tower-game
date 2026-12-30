@@ -50,6 +50,10 @@ h2{font-size:30px;line-height:1.05;margin:0}
 #daily:disabled{background:#f3d9b0;box-shadow:0 5px 0 #a98a5c;cursor:default;transform:none}
 .pills{display:flex;justify-content:center;gap:10px;margin-top:14px}
 .pills button{margin:0;min-height:44px;border:0;background:#12302e;color:inherit;border-radius:22px;padding:0 18px;font-size:18px;cursor:pointer}
+#clip{position:absolute;inset:0;overflow-y:auto;background:#12302e;text-align:center;padding:calc(16px + var(--st)) 16px calc(16px + var(--sb))}
+#clipview{height:66%;max-width:100%;border-radius:18px;display:block;margin:0 auto}
+#clip p{margin:14px 0;font-weight:800;font-size:18px}
+#clipit{display:block;margin:18px auto 0;background:#ff7a5c;box-shadow:0 5px 0 #a5341d;font-size:20px;padding:10px 26px}
 #album{position:absolute;inset:0;overflow-y:auto;touch-action:pan-y;background:#fff4dc;color:#12302e;padding:calc(20px + var(--st)) 16px calc(28px + var(--sb))}
 #album header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}
 #close{border:0;border-radius:22px;background:#12302e;color:#fff4dc;min-width:72px;height:44px;font-size:16px;cursor:pointer}
@@ -71,8 +75,9 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 <div id="safe"></div>
 <div id="say" role="status"></div><div id="tip" role="status"></div>
 <section class="card" id="intro"><h1>Tidying Up</h1><p>Put everything on the table. Drag to aim, let go to drop, tap to turn. Three on the floor and you're done. <button id="teach">Show me how</button></p><button class="go" id="play">Start tidying</button><button class="go" id="daily">Daily challenge<small id="dailynote"></small></button><div class="pills"><button id="room">Room: Flat</button><button class="album">Album <span class="count"></span></button></div></section>
-<section class="card" id="end" hidden><h2 id="verdict"></h2><div id="final"></div><p id="record"></p><p id="careful"></p><ul id="seen"></ul><button class="go" id="again">Tidy again</button><button class="link" id="copy" hidden>Copy result</button><div class="row"><button class="link album">Album <span class="count"></span></button><button class="link" id="home">Title screen</button></div></section>
+<section class="card" id="end" hidden><h2 id="verdict"></h2><div id="final"></div><p id="record"></p><p id="careful"></p><ul id="seen"></ul><button class="go" id="again">Tidy again</button><button class="go" id="clipit" hidden>Make a clip</button><button class="link" id="copy" hidden>Copy result</button><div class="row"><button class="link album">Album <span class="count"></span></button><button class="link" id="home">Title screen</button></div></section>
 <section id="album" hidden aria-labelledby="albumt"><header><h2 id="albumt">Disaster Album <span class="count"></span></h2><button id="close">Close</button></header><ul id="cards"></ul></section>
+<section id="clip" hidden aria-label="Your clip"><canvas id="clipview" width="720" height="1280"></canvas><p id="clipnote" role="status"></p><div class="row"><button class="go" id="clipshare">Share</button><button class="go" id="clipsave">Save</button></div><button class="link" id="clipclose">Close</button></section>
 </main>
 <script src="matter.min.js"></script><script src="capacitor.js"></script><script src="native.js"></script><script src="game.js"></script>
 </body></html>

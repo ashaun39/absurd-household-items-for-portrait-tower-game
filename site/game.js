@@ -153,7 +153,7 @@ function reset(m, where = room) {
   const st = { isStatic: true, friction: 1, frictionStatic: 3 };
   const table = Bodies.rectangle(200, 9, 196, 18, st), floor = Bodies.rectangle(200, FLOOR + 40, 9000, 80, st);
   floor.isFloor = table.isDesk = true; Composite.add(engine.world, [table, floor]);
-  S = { t: 0, room: where, desk: { body: table, lift: 0, tilt: 0, v: 0, moves: [], next: where === 'office' && m === 'play' ? 6 : Infinity, n: 0 }, ghost: { next: where === 'attic' && m === 'play' ? 9 : Infinity, n: 0, a: 0 }, scares: 0, items: [], strikes: 0, height: 0, seen: {}, fresh: [], dark: 0, deck: [], jobs: [], film: [], falls: [], locks: [], combo: 0, perfects: 0, saves: 0, wobble: 0, calmAt: 0, hold: 0, over: false, n: 0, hang: -TUNE.hang };
+  S = { t: 0, room: where, desk: { body: table, lift: 0, tilt: 0, v: 0, moves: [], next: where === 'office' && m === 'play' ? 6 : Infinity, n: 0 }, ghost: { next: where === 'attic' && m === 'play' ? 9 : Infinity, n: 0, a: 0 }, scares: 0, items: [], strikes: 0, height: 0, seen: {}, fresh: [], dark: 0, deck: [], jobs: [], film: [], falls: [], noise: [], scene: null, locks: [], combo: 0, perfects: 0, saves: 0, wobble: 0, calmAt: 0, hold: 0, over: false, n: 0, hang: -TUNE.hang };
   bits = []; cam = 132 + padB - H; slow = shake = 0; held = null; sx = 200;
   Events.on(engine, 'collisionStart', e => { for (const p of e.pairs) contact(p, true); });
   Events.on(engine, 'collisionActive', e => { for (const p of e.pairs) contact(p, false); });
@@ -306,12 +306,30 @@ function live() {
     if (mode === 'play' && Math.random() < .02 && wary(b)) bit('sweat', b.position.x + rnd(-24, 24), b.bounds.min.y + 4, rnd(-1, 1), -1.6);
   }
   if (mode !== 'play' || (S.frame = (S.frame || 0) + 1) % 3) return;
-  S.film.push({ t: S.t, cam, lift: S.desk.lift, tilt: S.desk.tilt, ghost: { ...S.ghost, b: null }, bits: bits.map(b => ({ ...b })), items: S.items.map(b => { const f = { position: { ...b.position }, bottom: b.bounds.max.y, worry: wary(b) }; for (const k of KEEP) f[k] = b[k]; return f; }) });
+  S.film.push({ t: S.t, cam, dark: S.dark, broke: S.broke, warn: S.desk.warn, height: S.height, lift: S.desk.lift, tilt: S.desk.tilt, ghost: { ...S.ghost, b: null }, bits: bits.map(b => ({ ...b })), items: S.items.map(b => { const f = { position: { ...b.position }, bottom: b.bounds.max.y, worry: wary(b) }; for (const k of KEEP) f[k] = b[k]; return f; }) });
   if (S.film.length > 130) S.film.shift();
 }
 // The final collapse again, slowly. Only when a standing pile really came down, never for simple misses.
 let replay = null;
+// The best few seconds of the run, kept for a clip: the funniest disaster, or the final collapse.
+const FUNNY = { cat: 5, alarm: 5, zoom: 5, weasel: 5, bang: 5, bass: 5, bowl: 4, ride: 4, pop: 4, desk: 4, mirror: 4 };
+function keepScene(score, line, wait = 2.1) {
+  const at = S.t, run = S; if (mode !== 'play') return;
+  const grab = () => {
+    const film = run.film.filter(f => f.t > at - 1.1); if (film.length < 40 || run.scene && run.scene.score > score) return;
+    run.scene = { score, line, at, film, noise: run.noise.filter(n => n.t > film[0].t && n.t <= film.at(-1).t) }; $('clipit').hidden = !canClip;
+  };
+  wait ? after(wait, grab) : grab();
+}
+function drawFilm(f, w) {                                  // draw one kept moment as if it were now
+  const was = [S, held, cam, H, padT, shake], s = S;
+  try {
+    if (w) { cam = f.cam + H - padB - w; H = w; padT = 0; } else cam = f.cam;
+    held = null; shake = 0; S = { ...s, t: f.t, dark: f.dark, broke: f.broke, items: f.items, ghost: f.ghost, desk: { ...s.desk, lift: f.lift, tilt: f.tilt, warn: f.warn, moves: [] } }; render(f);
+  } finally { [S, held, cam, H, padT, shake] = was; }
+}
 function finale(done) {
+  const fell = S.falls.filter(t => t > S.overAt - 3).length; if (fell > 1) { const now = S.t; S.t = S.overAt - .6; keepScene(Math.min(6, 2 + fell), 'And that is why we tidy.', 0); S.t = now; }
   const film = S.film.filter(f => f.t > S.overAt - 1.9 && f.t < S.overAt + .9);
   if (paused || calm || film.length < 30 || S.falls.filter(t => t > S.overAt - 3).length < 2) return done();
   $('say').className = ''; sayT = 0; replay = { film, at: film[0].t, done }; snd.rewind();
@@ -503,7 +521,7 @@ function fry(l, key) {
 }
 function react(k) {
   if (mode === 'play') { if (!album[k]) S.fresh.push(k); album[k] = (+album[k] || 0) + 1; store.set('tidy-album', JSON.stringify(album)); }
-  S.seen[k] = 1; S.reactAt = S.t; S.danger = null; say(pick(REACT[k][1])); slow = 1.1; buzz('react'); }
+  S.seen[k] = 1; S.reactAt = S.t; S.danger = null; const line = pick(REACT[k][1]); say(line); keepScene(FUNNY[k] || 3, line); slow = 1.1; buzz('react'); }
 function remove(b) { if (!b.gone) { b.gone = 1; drop(b); } }
 function hitFloor(b) {
   if (b.floor) return; b.floor = 1;
@@ -596,7 +614,7 @@ function finish() {
     const ks = Object.keys(S.seen);
     $('seen').innerHTML = ks.map(k => `<li>${REACT[k][0]}${S.fresh.includes(k) ? '<b>New</b>' : ''}</li>`).join('') || '<li>No disasters. Suspicious.</li>';
     $('again').textContent = S.daily ? left ? 'Try again' : 'Tidy for fun' : 'Tidy again';
-    $('copy').hidden = !S.daily; $('copy').textContent = 'Copy result';
+    $('clipit').hidden = !canClip || !S.scene; $('copy').hidden = !S.daily; $('copy').textContent = 'Copy result';
     const good = [S.perfects && count(S.perfects, 'perfect drop'), S.saves && count(S.saves, 'close call') + ' survived', S.scares && (S.scares > 1 ? S.scares + ' ghosts' : '1 ghost') + ' scared'].filter(Boolean);
     $('careful').textContent = good.length ? good.join(', ') + '.' : ''; $('careful').hidden = !good.length;
     albumCount(); $('end').hidden = false; $('end').scrollTop = 0; $('hud').hidden = true;
@@ -869,7 +887,7 @@ const ATTIC_MARKS = { 2.6: 'Loose roof tile', 3.5: 'Confused owl' };
 const CEILING = -240 / CM, ROOF = -500 / CM;
 const jagged = (y, fill) => { for (let x = -20; x < 420; x += 40) shape([[x, y], [x + 40, y], [x + 34, y - 16], [x + 20, y - 5], [x + 8, y - 20]], fill); };
 function smash() {                                         // the next object no longer fits under the ceiling
-  S.broke = true; S.reactAt = S.t; shake = 10; slow = 1.2; snd.bang(); buzz('react'); say(S.room === 'attic' ? pick(['Skylight.', 'That was the roof.']) : pick(['Hello, upstairs!', 'Open plan living.', 'That was the ceiling.']));
+  S.broke = true; S.reactAt = S.t; shake = 10; slow = 1.2; snd.bang(); buzz('react'); say(S.room === 'attic' ? pick(['Skylight.', 'That was the roof.']) : pick(['Hello, upstairs!', 'Open plan living.', 'That was the ceiling.'])); keepScene(6, S.room === 'attic' ? 'Skylight.' : 'Hello, upstairs!');
   for (let i = 0; i < 40; i++) bit('plaster', rnd(10, 390), CEILING + rnd(-10, 10), rnd(-2.5, 2.5), rnd(-4, 1));
 }
 function drawItem(b) {
@@ -879,7 +897,7 @@ function drawItem(b) {
 }
 function render(shown) {
   const look = ROOMS[S.room], lift = shown?.lift ?? S.desk.lift, tilt = shown?.tilt ?? S.desk.tilt;
-  const k = cv.width / 400; c.setTransform(k, 0, 0, k, 0, 0);
+  const k = c.canvas.width / 400; c.setTransform(k, 0, 0, k, 0, 0);
   c.fillStyle = look.wall; c.fillRect(0, 0, 400, H);
   c.save(); if (shake > .3 && !calm) c.translate(rnd(-shake, shake), rnd(-shake, shake)); c.translate(0, -cam);
   // wallpaper, then sky above the ceiling
@@ -900,7 +918,7 @@ function render(shown) {
   ({ flat, office, attic })[S.room]();
   c.textAlign = 'left'; c.font = '13px "Lilita One",Impact,sans-serif';
   for (const [m, name] of MARKS) { const t = S.room === 'attic' && ATTIC_MARKS[m] || name; const y = lift - m * 100 / CM; if (mode === 'demo' || y < cam + 105 + padT || y > cam + H) continue; c.fillStyle = '#fff4dccc'; c.fillRect(0, y, 26, 3); c.fillText(`${m} m  ${t}`, 8, y - 6); }
-  if (target() && mode === 'play') { const y = lift - target() * 100 / CM; c.setLineDash([8, 8]); curve(`M0 ${y}L400 ${y}`, '#ffd23f', 2); c.setLineDash([]); }
+  if (target() && mode === 'play' && !clip) { const y = lift - target() * 100 / CM; c.setLineDash([8, 8]); curve(`M0 ${y}L400 ${y}`, '#ffd23f', 2); c.setLineDash([]); }
   // floor and table
   c.fillStyle = look.floor[0]; c.fillRect(-10, FLOOR, 420, 200); c.fillStyle = look.floor[1]; c.fillRect(-10, FLOOR, 420, 5);
   for (const [x, y] of [[40, 20], [230, 20], [130, 34], [330, 34]]) { c.fillStyle = look.floor[2]; c.fillRect(x, FLOOR + y, 70, 2.5); }
@@ -928,6 +946,53 @@ function night() {
   const y = held ? spawnY() + 40 : cam + H * .62, x = held ? held.x : 200, g = c.createRadialGradient(x, y, 45, x, y, 170);
   g.addColorStop(0, '#06121400'); g.addColorStop(1, '#061214'); c.globalAlpha = Math.min(1, left * 2) * .84; c.fillStyle = g; c.fillRect(-20, cam - 20, 440, H + 40); c.globalAlpha = 1;
   for (const b of S.items) if (b.kind === 'cat') { const o = origin(b); c.save(); c.translate(o.x, o.y); c.rotate(b.angle); circ(-32, -1, 4, '#ffd23f', 0); circ(-16, -1, 4, '#ffd23f', 0); c.restore(); }
+}
+// ---------- clips: the best moment as a short upright video, played once on screen while it is recorded ----------
+const CLIP = { w: 720, h: 1280, end: 1.5 }, KINDS = ['video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
+const canClip = !!(window.MediaRecorder && HTMLCanvasElement.prototype.captureStream && KINDS.some(k => MediaRecorder.isTypeSupported(k)));
+let clip = null, tape = null;
+function makeClip() {
+  if (!S.scene || clip) return; wake();
+  const n = $('clipview'), g = n.getContext('2d'), s = S.scene, stream = n.captureStream(30), data = [], me = clip = { g, s, t: 0, heard: 0, first: s.film[0].t, long: s.film.at(-1).t - s.film[0].t };
+  if (ac && !muted) { tape = ac.createMediaStreamDestination(); for (const t of tape.stream.getAudioTracks()) stream.addTrack(t); }
+  $('clipnote').textContent = 'Recording your clip...'; $('clipshare').hidden = $('clipsave').hidden = true; $('clip').hidden = false; $('clipclose').focus({ preventScroll: true }); $('clip').scrollTop = 0;
+  drawClip(0);
+  try { me.rec = new MediaRecorder(stream, { mimeType: KINDS.find(k => MediaRecorder.isTypeSupported(k)), videoBitsPerSecond: 4e6 }); } catch { $('clipnote').textContent = 'This phone could not record the clip.'; me.done = true; return; }
+  me.rec.ondataavailable = e => e.data.size && data.push(e.data);
+  me.rec.onstop = () => { for (const t of stream.getTracks()) t.stop(); if (clip === me) clipReady(data); };
+  me.rec.start();
+}
+async function clipReady(data) {
+  const me = clip, type = me.rec.mimeType.split(';')[0], file = new File(data, `tidying-up-${S.height.toFixed(2)}m.${type.endsWith('mp4') ? 'mp4' : 'webm'}`, { type }); me.file = file;
+  const share = !!navigator.canShare?.({ files: [file] }); let save = null;
+  if (!native.on && window.claude?.use) { const d = await window.claude.use('downloads').catch(() => null); if (d) save = () => d.save({ filename: file.name, data: file }); }
+  else if (!native.on && self === top) save = () => { const u = URL.createObjectURL(file); Object.assign(document.createElement('a'), { href: u, download: file.name }).click(); setTimeout(URL.revokeObjectURL, 60000, u); };
+  if (clip !== me) return;                                 // closed while waiting
+  me.save = save; $('clipshare').hidden = !share; $('clipsave').hidden = !save;
+  $('clipnote').textContent = share || save ? 'Your clip is ready.' : 'This browser cannot save clips.';
+}
+async function shareClip() { try { await navigator.share({ files: [clip.file] }); } catch (e) { if (e.name !== 'AbortError' && clip) $('clipnote').textContent = 'Sharing did not work. Try again.'; } }
+async function saveClip() { const me = clip; try { await me.save(); if (clip === me) $('clipnote').textContent = 'Saved.'; } catch { if (clip === me) $('clipnote').textContent = 'Not saved.'; } }
+function closeClip() { const me = clip; clip = tape = null; if (me?.rec?.state === 'recording') me.rec.stop(); $('clip').hidden = true; $('clipit').focus({ preventScroll: true }); }
+function lines(text, width) { const out = ['']; for (const w of text.split(' ')) { const t = (out.at(-1) + ' ' + w).trim(); if (c.measureText(t).width > width) out.push(w); else out[out.length - 1] = t; } return out; }
+function drawClip(dt) {
+  const me = clip, s = me.s; if (me.done) return; me.t += dt;
+  const from = Math.max(me.first, s.at - .3), slowT = (Math.min(s.at + 1.4, me.first + me.long) - from) / .5, again = me.t - me.long, end = again - slowT;
+  const at = again < 0 ? me.first + me.t : end < 0 ? from + again * .5 : me.first + me.long, f = s.film.find(f => f.t >= at) || s.film.at(-1);
+  if (tape) {
+    while (again < 0 && s.noise[me.heard]?.t <= at) { const n = s.noise[me.heard++]; snd[n.k](...n.a); }
+    if (again >= 0 && !me.again) { me.again = 1; snd.rewind(); } if (end >= 0 && !me.end) { me.end = 1; snd.perfect(3); }
+  }
+  const h = 400 * CLIP.h / CLIP.w;
+  drawOn(me.g, () => {
+    drawFilm(f, h); const k = CLIP.w / 400; c.setTransform(k, 0, 0, k, 0, 0); c.textAlign = 'center'; c.lineJoin = 'round'; c.strokeStyle = INK;
+    const put = (t, x, y, size, col = '#fff4dc') => { c.font = `${size}px "Lilita One",Impact,sans-serif`; c.lineWidth = size / 4; c.strokeText(t, x, y); c.fillStyle = col; c.fillText(t, x, y); };
+    if (end >= 0) { c.fillStyle = '#12302ed0'; c.fillRect(0, 0, 400, h); put('Tidying Up', 200, h * .4, 64); put(S.height.toFixed(2) + ' m', 200, h * .5, 50, '#ffd23f'); put('Can you stack higher?', 200, h * .58, 26); return; }
+    put('Tidying Up', 200, h - 16, 22);
+    if (again >= 0) put('Again, slowly', 200, 62, 28, '#ffd23f');
+    if (at >= s.at) { c.font = '34px "Lilita One",Impact,sans-serif'; lines(s.line, 340).forEach((t, i) => put(t, 200, 116 + i * 38, 34)); }
+  });
+  if (end >= CLIP.end) { me.done = true; tape = null; if (me.rec) me.rec.stop(); }
 }
 function replayBadge() {
   const y = 190 + padT; c.fillStyle = '#12302ecc'; c.beginPath(); c.roundRect(118, y - 27, 164, 54, 16); c.fill();
@@ -995,11 +1060,11 @@ const wake = () => { if (muted) return; try { ac ??= new (window.AudioContext ||
 function tone(f, f2, d, type = 'sine', v = .2, at = 0) {
   if (!ac || muted || mode === 'demo') return; const t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain();
   o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f2, t + d);
-  g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d);
+  g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(g).connect(ac.destination); if (tape) g.connect(tape); o.start(t); o.stop(t + d);
 }
 function hiss(d, f, v) {
   if (!ac || muted || mode === 'demo') return; const n = ac.sampleRate * d | 0, b = ac.createBuffer(1, n, ac.sampleRate), a = b.getChannelData(0); for (let i = 0; i < n; i++) a[i] = (Math.random() * 2 - 1) * (1 - i / n);
-  const s = ac.createBufferSource(), q = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = b; q.type = 'bandpass'; q.frequency.value = f; g.gain.value = v; s.connect(q).connect(g).connect(ac.destination); s.start();
+  const s = ac.createBufferSource(), q = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = b; q.type = 'bandpass'; q.frequency.value = f; g.gain.value = v; s.connect(q).connect(g).connect(ac.destination); if (tape) g.connect(tape); s.start();
 }
 let lastThud = 0;
 // What each object is made of, on top of the common thud.
@@ -1064,6 +1129,9 @@ const snd = {
   win() { [392, 494, 587, 784].forEach((f, i) => tone(f, f, i === 3 ? .6 : .16, 'triangle', .2, i * .13)); },
   sad() { [392, 370, 349, 262].forEach((f, i) => tone(f, f * (i === 3 ? .8 : .99), i === 3 ? .7 : .22, 'triangle', .22, i * .24)); }
 };
+// Remember what was heard, so a clip can have its sound.
+for (const k in snd) { const f = snd[k]; snd[k] = (...a) => { if (mode === 'play' && S && !clip) { S.noise.push({ t: S.t, k, a }); if (S.noise.length > 300) S.noise.shift(); } f(...a); }; }
+
 const WEB_BUZZ = { hit: 12, good: 20, react: [30, 40, 60], bad: 80 };
 const buzz = k => { if (mode !== 'play') return; if (native.on) return native.buzz(k); try { navigator.vibrate?.(WEB_BUZZ[k]); } catch {} };
 
@@ -1098,6 +1166,8 @@ $('daily').onclick = () => { wake(); const day = dayKey(); triesLeft(day) ? star
 $('again').onclick = () => { wake(); start(S.daily && triesLeft(S.daily) ? S.daily : undefined); };
 $('room').onclick = () => { const all = Object.keys(ROOMS); room = all[(all.indexOf(room) + 1) % all.length]; store.set('tidy-room', room); wake(); demo(); };
 $('teach').onclick = () => { for (const k in learned) delete learned[k]; store.set('tidy-learned', '{}'); wake(); start(); };
+$('clipit').onclick = makeClip; $('clipshare').onclick = shareClip; $('clipsave').onclick = saveClip; $('clipclose').onclick = closeClip;
+addEventListener('keydown', e => { if (e.key === 'Escape' && clip) closeClip(); });
 $('copy').onclick = copyResult; $('home').onclick = title;
 for (const b of document.querySelectorAll('.album')) b.onclick = () => { opener = b; openAlbum(); };
 let opener;
@@ -1111,7 +1181,7 @@ $('mute').onclick = () => {                                // on, then without m
 
 // Leaving the app: let go of whatever is being aimed and silence the sound. Drawing stops by itself.
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { ptr = null; ac?.suspend().catch(() => {}); } else { wakeUp = true; dailyLabel(); if (ac) wake(); }
+  if (document.hidden) { if (clip && !clip.done) closeClip(); ptr = null; ac?.suspend().catch(() => {}); } else { wakeUp = true; dailyLabel(); if (ac) wake(); }
 });
 let wakeUp = false;
 
@@ -1127,10 +1197,11 @@ function frame(now) {
   if (tipT && (tipT = Math.max(0, tipT - dt)) === 0) $('tip').className = '';
   if (sayT && (sayT = Math.max(0, sayT - dt)) === 0) $('say').className = '';
   music();
-  acc += replay ? 0 : dt * (slow && !calm ? .35 : 1); while (acc > 1 / HZ) { acc -= 1 / HZ; tick(); }
+  acc += replay || clip ? 0 : dt * (slow && !calm ? .35 : 1); while (acc > 1 / HZ) { acc -= 1 / HZ; tick(); }
+  if (clip) return drawClip(dt);
   if (replay) {
     replay.at += dt * .5; const f = replay.film.find(f => f.t >= replay.at);
-    if (f) { const was = cam; cam = f.cam; render(f); cam = was; replayBadge(); return; }
+    if (f) { drawFilm(f); replayBadge(); return; }
     endReplay();
   }
   follow(dt);
@@ -1138,7 +1209,7 @@ function frame(now) {
   render();
 }
 async function boot() { restore(await native.load(['tidy-best', 'tidy-mute', 'tidy-album', 'tidy-daily', 'tidy-room', 'tidy-best-office', 'tidy-best-attic', 'tidy-learned'])); demo(); size(); mute(); albumCount(); new ResizeObserver(size).observe(cv); requestAnimationFrame(t => { last = t; frame(t); }); }
-return { boot, start, sprite, wary, hint, learned, get replay() { return !!replay; }, get played() { return played; }, TUNE, follow, dailyOrder, daily, resultText, get pads() { return [padT, padB]; }, get sound() { return ac?.state; }, get ptr() { return ptr; }, spawn: make, release, turn, step(n) { while (n--) tick(); }, pause(v) { paused = v; }, deal,
+return { boot, start, sprite, wary, get clip() { return clip; }, hint, learned, get replay() { return !!replay; }, get played() { return played; }, TUNE, follow, dailyOrder, daily, resultText, get pads() { return [padT, padB]; }, get sound() { return ac?.state; }, get ptr() { return ptr; }, spawn: make, release, turn, step(n) { while (n--) tick(); }, pause(v) { paused = v; }, deal,
   get S() { return S; }, get danger() { return S.danger; }, get held() { return held; }, get mode() { return mode; } };
 })();
 game.boot();
