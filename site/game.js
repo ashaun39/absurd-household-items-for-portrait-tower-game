@@ -55,6 +55,7 @@ function restore(saved) {                                  // the iPhone app's o
   const get = k => saved[k] ?? store.get(k);
   best = +get('tidy-best') || 0; muted = get('tidy-mute') === '1';
   try { const a = JSON.parse(get('tidy-album') || '{}'); for (const k in REACT) if (+a?.[k] > 0) album[k] = +a[k]; } catch {}
+  try { const d = JSON.parse(get('tidy-daily') || '{}'); if (/^\d{4}-\d\d-\d\d$/.test(d?.day)) Object.assign(daily, { day: d.day, tries: +d.tries || 0, best: +d.best || 0, streak: +d.streak || 0, seen: Array.isArray(d.seen) ? d.seen.filter(k => REACT[k]) : [] }); } catch {}
 }
 
 function make(type, x, y, turns = 0, flip = false) {
@@ -239,39 +240,81 @@ function hitFloor(b) {
 }
 
 // ---------- turns ----------
-function deal() {
-  while (S.deck.length < 2) {
-    const d = [...DECK].map(k => [Math.random(), k]).sort((a, b) => a[0] - b[0]).map(e => e[1]);
-    for (let i = 0; i < d.length - 1; i++) {                 // often deal something that will react next
-      const j = d.findIndex((k, n) => n > i + 1 && PARTNERS.some(p => p.includes(k) && p.includes(d[i])));
-      if (j > 0 && Math.random() < .55) d.splice(i + 1, 0, d.splice(j, 1)[0]);
-    }
-    if (!S.n && !S.deck.length) { const f = d.findIndex(t => t === 'board' || t === 'laptop'); d.unshift(d.splice(f, 1)[0]); }
-    S.deck.push(...d);
+function shuffled(rand, first) {
+  const d = DECK.map(k => [rand(), k]).sort((a, b) => a[0] - b[0]).map(e => e[1]);
+  if (first) { const f = d.findIndex(t => t === 'board' || t === 'laptop'); d.unshift(d.splice(f, 1)[0]); }
+  for (let i = 0; i < d.length - 1; i++) {                 // often deal something that will react next
+    const j = d.findIndex((k, n) => n > i + 1 && PARTNERS.some(p => p.includes(k) && p.includes(d[i])));
+    if (j > 0 && rand() < .55) d.splice(i + 1, 0, d.splice(j, 1)[0]);
   }
+  return d;
+}
+function deal() {
+  if (!S.daily) while (S.deck.length < 2) S.deck.push(...shuffled(Math.random, !S.n && !S.deck.length));
+  if (!S.deck.length) { S.done = true; return after(2.5, () => { if (!S.over) finish(); }); }   // daily: let the last one settle
   held = { kind: S.deck.shift(), turns: 0, flip: false, x: 200, t0: S.t }; S.n++;
   drawNext();
+}
+
+// ---------- daily challenge: the date decides the order, so everyone gets the same one ----------
+const DAILY_SEED = 'v1', TRIES = 3;
+const daily = { day: '', tries: 0, best: 0, seen: [], streak: 0 };
+const dayKey = (d = new Date()) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+const dayBefore = k => { const [y, m, d] = k.split('-').map(Number); return dayKey(new Date(y, m - 1, d - 1)); };
+const dayName = (k, month) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-GB', { day: 'numeric', month }); };
+function seeded(text) {
+  let h = 2166136261; for (const ch of text) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return () => { h = h + 0x6D2B79F5 | 0; let t = Math.imul(h ^ h >>> 15, 1 | h); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+const dailyOrder = day => shuffled(seeded(DAILY_SEED + day), true);
+const triesLeft = (day = dayKey()) => daily.day === day ? Math.max(0, TRIES - daily.tries) : TRIES;
+const saveDaily = () => store.set('tidy-daily', JSON.stringify(daily));
+const count = (n, word) => `${n} ${n === 1 ? word : word === 'try' ? 'tries' : word + 's'}`;
+function useTry(day) {
+  if (daily.day !== day) Object.assign(daily, { streak: daily.day === dayBefore(day) ? daily.streak + 1 : 1, day, tries: 0, best: 0, seen: [] });
+  daily.tries++; saveDaily();
+}
+function dailyLabel() {
+  const day = dayKey(), left = triesLeft(day);
+  $('daily').disabled = !left;
+  $('dailynote').textContent = left ? `${dayName(day, 'short')}, ${count(left, 'try')} left` : `Best ${daily.best.toFixed(2)} m. New one tomorrow`;
+}
+function resultText() {
+  return `Tidying Up, ${dayName(daily.day, 'long')}\n${daily.best.toFixed(2)} m, best of ${count(daily.tries, 'try')}\n${daily.seen.length ? 'Disasters: ' + daily.seen.map(k => REACT[k][0]).join(', ') : 'No disasters. Suspicious.'}`;
+}
+async function copyResult() {
+  const t = resultText(); let done = false;
+  try { await navigator.clipboard.writeText(t); done = true; } catch {
+    const a = Object.assign(document.createElement('textarea'), { value: t, readOnly: true }); a.style.cssText = 'position:fixed;opacity:0;font-size:16px';
+    document.body.append(a); a.select(); a.setSelectionRange(0, t.length); try { done = document.execCommand('copy'); } catch {} a.remove();
+  }
+  $('copy').textContent = done ? 'Copied' : 'Could not copy';
 }
 function turn() { if (!held) return; ITEMS[held.kind].mirror ? held.flip = !held.flip : held.turns = (held.turns + 1) % 4; snd.tick(1); }
 function release() {
   if (!held || S.over) return;
+  if (S.daily && !S.used) { S.used = true; useTry(S.daily); }
   make(held.kind, held.x, spawnY(), held.turns, held.flip); held = null;
   after(1.1, () => { if (!S.over && mode === 'play') deal(); });
 }
 const spawnY = () => cam + 178 + padT;
-function start() { reset('play'); $('say').className = ''; sayT = 0; $('intro').hidden = $('end').hidden = true; $('hud').hidden = false; hud(); deal(); cv.focus({ preventScroll: true }); }
+function start(day) {
+  reset('play'); if (day) { S.daily = day; S.deck = dailyOrder(day); }
+  $('say').className = ''; sayT = 0; $('intro').hidden = $('end').hidden = true; $('hud').hidden = false; hud(); deal(); cv.focus({ preventScroll: true }); }
 function finish() {
-  S.over = true; held = null; snd.sad();
+  const all = S.done && S.strikes < 3; S.over = true; held = null; all ? snd.win() : snd.sad();
   const rec = S.height > best; if (rec) { best = S.height; store.set('tidy-best', best); }
-  after(1.6, () => {
-    const m = S.height;
-    $('verdict').textContent = m < .4 ? 'It looks worse now.' : m < .9 ? 'Tidy-ish.' : m < 1.6 ? 'Your landlord is concerned.' : 'Structurally unforgivable.';
+  after(all ? .8 : 1.6, () => {
+    const m = S.height, left = S.daily ? triesLeft(S.daily) : 0;
+    $('verdict').textContent = all ? 'Everything is on the table.' : m < .4 ? 'It looks worse now.' : m < .9 ? 'Tidy-ish.' : m < 1.6 ? 'Your landlord is concerned.' : 'Structurally unforgivable.';
     $('final').textContent = m.toFixed(2) + ' m';
-    $('record').textContent = rec ? 'A new personal best.' : `Your best is ${best.toFixed(2)} m.`;
-const ks = Object.keys(S.seen);
+    $('record').textContent = S.daily ? `Today's best is ${daily.best.toFixed(2)} m. ${left ? count(left, 'try') + ' left.' : 'New challenge tomorrow.'}${daily.streak > 1 ? ` ${daily.streak} days in a row.` : ''}`
+      : rec ? 'A new personal best.' : `Your best is ${best.toFixed(2)} m.`;
+    const ks = Object.keys(S.seen);
     $('seen').innerHTML = ks.map(k => `<li>${REACT[k][0]}${S.fresh.includes(k) ? '<b>New</b>' : ''}</li>`).join('') || '<li>No disasters. Suspicious.</li>';
-    albumCount();
-    $('end').hidden = false; $('hud').hidden = true;
+    $('again').textContent = S.daily ? left ? 'Try again' : 'Tidy for fun' : 'Tidy again';
+    $('copy').hidden = !S.daily; $('copy').textContent = 'Copy result';
+    albumCount(); $('end').hidden = false; $('end').scrollTop = 0; $('hud').hidden = true;
   });
 }
 const found = () => Object.keys(REACT).filter(k => album[k]).length;
@@ -287,15 +330,17 @@ function openAlbum() {
   });
   $('album').hidden = false; $('album').scrollTop = 0; $('close').focus({ preventScroll: true });
 }
+function title() { $('end').hidden = $('hud').hidden = true; $('intro').hidden = false; $('say').className = ''; demo(); }
+const target = () => S.daily ? (daily.day === S.daily ? daily.best : 0) : best;
 function hud() {
   $('height').textContent = S.height.toFixed(2) + ' m';
-  $('best').textContent = best ? `Best ${best.toFixed(2)} m` : '';
+  const goal = target(); $('best').textContent = goal ? `${S.daily ? "Today's best" : 'Best'} ${goal.toFixed(2)} m` : '';
   [...$('drops').children].forEach((e, i) => e.className = i < S.strikes ? 'on' : '');
 }
 function say(t) { if (mode !== 'play') return; $('say').textContent = t; $('say').className = 'on'; sayT = 2.2; }
 
 function demo() {
-  reset('demo');
+  reset('demo'); dailyLabel();
   make('board', 200, -8); const t = make('toaster', 200, -42);
   if (calm) t.fuse = 1;
   after(.8, () => make('cat', 200, -190));
@@ -331,7 +376,7 @@ function tick() {
   }
   S.top = top;
   const h = -top * CM / 100;
-  if (mode === 'play' && !S.over && h > S.height + .004) { if ((S.hold += 1 / HZ) > .5) { S.height = h; S.hold = 0; hud(); } } else S.hold = 0;
+  if (mode === 'play' && !S.over && h > S.height + .004) { if ((S.hold += 1 / HZ) > .5) { S.height = h; S.hold = 0; if (S.daily && h > daily.best && daily.day === S.daily) { daily.best = h; daily.seen = Object.keys(S.seen); saveDaily(); } hud(); } } else S.hold = 0;
   for (const b of bits) {
     b.life -= 1 / HZ; b.x += b.vx * .5; b.y += b.vy * .5;
     if (b.k === 'letter' || b.k === 'notice') { b.vy = Math.min(b.vy + .03, .9); b.vx += Math.sin(b.life * 5) * .06; b.a = Math.sin(b.life * 4) * .7; }
@@ -485,7 +530,7 @@ function render() {
   room();
   c.textAlign = 'left'; c.font = '13px "Lilita One",Impact,sans-serif';
   for (const [m, t] of MARKS) { const y = -m * 100 / CM; if (mode === 'demo' || y < cam + 105 + padT || y > cam + H) continue; c.fillStyle = '#fff4dccc'; c.fillRect(0, y, 26, 3); c.fillText(`${m} m  ${t}`, 8, y - 6); }
-  if (best && mode === 'play') { const y = -best * 100 / CM; c.setLineDash([8, 8]); curve(`M0 ${y}L400 ${y}`, '#ffd23f', 2); c.setLineDash([]); }
+  if (target() && mode === 'play') { const y = -target() * 100 / CM; c.setLineDash([8, 8]); curve(`M0 ${y}L400 ${y}`, '#ffd23f', 2); c.setLineDash([]); }
   // floor and table
   c.fillStyle = '#c98a52'; c.fillRect(-10, FLOOR, 420, 200); c.fillStyle = '#8f5a30'; c.fillRect(-10, FLOOR, 420, 5);
   for (const [x, y] of [[40, 20], [230, 20], [130, 34], [330, 34]]) { c.fillStyle = '#ad7341'; c.fillRect(x, FLOOR + y, 70, 2.5); }
@@ -522,8 +567,9 @@ function icon(g, kind, x, y, k = 1) {
 }
 function sprite(g, kind, x, y, k, state) { g.setTransform(k, 0, 0, k, x, y); drawOn(g, () => ART[kind](state)); }
 function drawNext() {
-  const g = $('next').getContext('2d'); if (!S.deck[0]) return;
-  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 152, 152); icon(g, S.deck[0], 76, 76);
+  const g = $('next').getContext('2d');
+  $('nextlabel').textContent = S.daily ? S.deck.length ? `${S.deck.length} left` : 'Last one' : 'Next';
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 152, 152); if (!S.deck[0]) return; icon(g, S.deck[0], 76, 76);
 }
 function drawOn(g, f) { const was = c; c = g; try { f(); } finally { c = was; } }
 
@@ -551,6 +597,7 @@ const snd = {
   motor() { tone(90, 150, 1.2, 'sawtooth', .1); tone(150, 140, 3, 'sawtooth', .06, 1.1); },
   zap() { hiss(.3, 4000, .6); tone(110, 50, .9, 'sawtooth', .18); },
   paper() { hiss(.16, 3200, .4); }, fizz() { hiss(1.1, 5200, .3); }, bad() { tone(160, 60, .35, 'sawtooth', .16); },
+  win() { [392, 494, 587, 784].forEach((f, i) => tone(f, f, i === 3 ? .6 : .16, 'triangle', .2, i * .13)); },
   sad() { [392, 370, 349, 262].forEach((f, i) => tone(f, f * (i === 3 ? .8 : .99), i === 3 ? .7 : .22, 'triangle', .22, i * .24)); }
 };
 const WEB_BUZZ = { hit: 12, react: [30, 40, 60], bad: 80 };
@@ -580,7 +627,10 @@ cv.addEventListener('keydown', e => {
   if (d) { held.aim = 1; held.x = Math.max(24, Math.min(376, held.x + d)); } else if (e.key === 'ArrowUp') turn(); else if (e.key === ' ' || e.key === 'ArrowDown') { if (!e.repeat) release(); } else return;
   e.preventDefault();
 });
-$('play').onclick = $('again').onclick = () => { wake(); start(); };
+$('play').onclick = () => { wake(); start(); };
+$('daily').onclick = () => { wake(); const day = dayKey(); triesLeft(day) ? start(day) : dailyLabel(); };
+$('again').onclick = () => { wake(); start(S.daily && triesLeft(S.daily) ? S.daily : undefined); };
+$('copy').onclick = copyResult; $('home').onclick = title;
 for (const b of document.querySelectorAll('.album')) b.onclick = () => { opener = b; openAlbum(); };
 let opener;
 const shut = () => { $('album').hidden = true; opener?.focus(); };
@@ -590,7 +640,7 @@ $('mute').onclick = () => { muted = !muted; store.set('tidy-mute', muted ? '1' :
 
 // Leaving the app: let go of whatever is being aimed and silence the sound. Drawing stops by itself.
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { ptr = null; ac?.suspend().catch(() => {}); } else { wakeUp = true; if (ac) wake(); }
+  if (document.hidden) { ptr = null; ac?.suspend().catch(() => {}); } else { wakeUp = true; dailyLabel(); if (ac) wake(); }
 });
 let wakeUp = false;
 
@@ -608,8 +658,8 @@ function frame(now) {
   if (held && !held.aim) held.x = 200 + Math.sin((S.t - held.t0) * 1.7) * 105;
   render();
 }
-async function boot() { restore(await native.load(['tidy-best', 'tidy-mute', 'tidy-album'])); demo(); size(); mute(); albumCount(); new ResizeObserver(size).observe(cv); requestAnimationFrame(t => { last = t; frame(t); }); }
-return { boot, start, sprite, get pads() { return [padT, padB]; }, get sound() { return ac?.state; }, get ptr() { return ptr; }, spawn: make, release, turn, step(n) { while (n--) tick(); }, pause(v) { paused = v; }, deal,
+async function boot() { restore(await native.load(['tidy-best', 'tidy-mute', 'tidy-album', 'tidy-daily'])); demo(); size(); mute(); albumCount(); new ResizeObserver(size).observe(cv); requestAnimationFrame(t => { last = t; frame(t); }); }
+return { boot, start, sprite, dailyOrder, daily, resultText, get pads() { return [padT, padB]; }, get sound() { return ac?.state; }, get ptr() { return ptr; }, spawn: make, release, turn, step(n) { while (n--) tick(); }, pause(v) { paused = v; }, deal,
   get S() { return S; }, get held() { return held; }, get mode() { return mode; } };
 })();
 game.boot();

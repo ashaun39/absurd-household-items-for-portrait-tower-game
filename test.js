@@ -71,6 +71,33 @@ const { chromium, devices } = require('playwright'), assert = require('assert'),
     await a.evaluate(() => { game.pause(true); for (const k of ['cat','mail','bowl','leak','drip','puck','bang','juice']) game.S.seen[k] = 1; for (const x of [600, 700, 800]) { game.spawn('mail', x, 0); game.step(80); } game.step(400); });
     await a.locator('#again').scrollIntoViewIfNeeded(); await a.waitForTimeout(200); await a.screenshot({ path: 'test-output/9-app-small.png' }); await a.click('#again'); ok('retry reachable on a small phone after eight disasters', await a.isHidden('#end'));
   }
+  if (PART === 'daily') {
+    const url = 'http://localhost:' + srv.address().port + '/', DAY = async (g, d) => { await g.clock.setFixedTime(new Date(d)); };
+    const fresh = async (d, zone) => { const g = await (await br.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, timezoneId: zone || 'Europe/London', permissions: ['clipboard-read', 'clipboard-write'] })).newPage(); g.setDefaultTimeout(5000); g.on('pageerror', e => errs.push(e.message)); await DAY(g, d); await g.goto(url); await g.waitForFunction(() => game.S); return g; };
+    const order = g => g.evaluate(() => [game.held.kind, ...game.S.deck]);
+    const play = (g, n, x) => g.evaluate(([n, x]) => { game.pause(true); for (let i = 0; i < n && !game.S.over; i++) { if (!game.held) game.step(150); if (!game.held) break; if (game.held.kind === 'toaster') game.turn(); game.held.x = x; game.release(); game.step(150); } game.step(500); return { strikes: game.S.strikes, h: game.S.height, n: game.S.n, over: game.S.over }; }, [n, x]);
+    const g = await fresh('2027-01-04T10:00:00Z'); ok('title offers three tries', (await g.textContent('#dailynote')) === '4 Jan, 3 tries left', await g.textContent('#dailynote'));
+    await g.click('#daily'); const one = await order(g); ok('all 15 objects once each', one.length === 15 && new Set(one).size === 15, one.join());
+    const far = await fresh('2027-01-04T20:00:00Z', 'America/New_York'); await far.click('#daily'); ok('same order on another phone', String(await order(far)) === String(one));
+    ok('orders differ across a year', await g.evaluate(() => new Set(Array.from({ length: 365 }, (_, i) => String(game.dailyOrder('d' + i)))).size === 365));
+    await g.evaluate(() => 0); ok('looking does not use a try', await g.evaluate(() => game.daily.tries === 0));
+    r = await play(g, 3, 376); ok('dropping off the edge ends a try', r.over && r.strikes === 3, JSON.stringify(r)); await g.waitForSelector('#end:not([hidden])'); ok('end card counts tries', /2 tries left/.test(await g.textContent('#record')), await g.textContent('#record'));
+    await g.click('#again'); ok('second try has the same order', String(await order(g)) === String(one)); await play(g, 4, 200); const b = await g.evaluate(() => game.daily.best); ok('best saved during the try', b > .1, b);
+    await g.reload(); await g.waitForFunction(() => game.S); ok('closing mid-try keeps best and uses the try', await g.evaluate(b => game.daily.best >= b, b) && /1 try left/.test(await g.textContent('#dailynote')), await g.textContent('#dailynote'));
+    await g.click('#daily'); await play(g, 1, 200); await DAY(g, '2027-01-05T00:01:00Z'); await play(g, 6, 376); await g.waitForSelector('#end:not([hidden])'); ok('try over midnight stays on its day', await g.evaluate(() => game.daily.day === '2027-01-04' && game.daily.tries === 3));
+    await DAY(g, '2027-01-04T23:00:00Z'); ok('out of tries offers free play', (await g.textContent('#again')) === 'Tidy for fun'); await g.click('#copy'); await g.waitForFunction(() => document.getElementById('copy').textContent !== 'Copy result');
+    const text = await g.evaluate(() => navigator.clipboard.readText()); ok('result copied', /^Tidying Up, 4 January\n\d\.\d\d m, best of 3 tries\n/.test(text), JSON.stringify(text));
+    await g.evaluate(() => game.pause(false)); await g.screenshot({ path: 'test-output/10-daily-end.png' });
+    await g.click('#home'); ok('title locks until tomorrow', await g.isDisabled('#daily'), await g.textContent('#dailynote')); await g.waitForTimeout(200); await g.screenshot({ path: 'test-output/10-daily-locked.png' });
+    await DAY(g, '2027-01-05T09:00:00Z'); await g.reload(); await g.waitForFunction(() => game.S); await g.click('#daily'); ok('new day, new order', String(await order(g)) !== String(one)); await play(g, 1, 200); ok('streak grows', await g.evaluate(() => game.daily.streak === 2 && game.daily.tries === 1));
+    await DAY(g, '2027-01-08T09:00:00Z'); await g.reload(); await g.waitForFunction(() => game.S); await g.click('#daily'); await play(g, 1, 200); ok('missed days reset the streak', await g.evaluate(() => game.daily.streak === 1));
+    // using every object ends the run by itself; excuse the floor so luck does not matter
+    r = await g.evaluate(() => { game.start('2027-01-09'); game.pause(true); let n = 0; while (!game.S.over && n < 40) { if (game.held) { game.held.x = 200; game.release(); game.S.items.at(-1).excused = 1; } game.step(150); n++; } game.step(200); return { n: game.S.n, strikes: game.S.strikes, over: game.S.over }; }); await g.waitForSelector('#end:not([hidden])');
+    ok('last object ends the run', r.over && r.n === 15 && r.strikes < 3 && (await g.textContent('#verdict')) === 'Everything is on the table.', JSON.stringify(r));
+    await g.evaluate(() => localStorage.setItem('tidy-daily', '{"day":5,"seen":"x"')); await g.reload(); ok('damaged daily save still loads', await g.isEnabled('#daily'));
+    for (const [w, h] of [[320, 568], [375, 667], [390, 844]]) { await g.setViewportSize({ width: w, height: h }); await g.waitForTimeout(150); await g.screenshot({ path: `test-output/10-title-${w}.png` }); }
+    await g.click('#daily'); await g.evaluate(() => game.pause(false)); await g.waitForTimeout(200); await g.screenshot({ path: 'test-output/10-daily-play.png' });
+  }
   if (PART === 'bot') {
   // crude player: drops at table centre, avoiding upright toasters
   const hs = await run(() => { const out = []; for (let g = 0; g < 12; g++) { game.start(); game.pause(true); let n = 0; while (!game.S.over && n < 60) { if (game.held) { if (game.held.kind === 'toaster') game.turn(); game.held.x = 200 + (Math.random() - .5) * 24; game.release(); n++; } game.step(160); } out.push([n, +game.S.height.toFixed(2), Object.keys(game.S.seen).length]); } return out; });

@@ -4,6 +4,7 @@
 
 - Drag to aim, let go to drop, tap to turn. Three objects on the floor ends the run.
 - 15 objects, 12 chain reactions to collect in the Disaster Album.
+- Daily challenge: the same 15 objects in the same order for everyone, three tries, best height counts.
 - Keyboard: arrow keys move, up turns, space drops.
 
 ## Files
